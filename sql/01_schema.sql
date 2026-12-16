@@ -42,14 +42,16 @@ CREATE TABLE IF NOT EXISTS raw.locations (
 CREATE TABLE IF NOT EXISTS locations (
     location_id text PRIMARY KEY,
     name text NOT NULL,
-    timezone text NOT NULL
+    timezone text NOT NULL,
+    is_pseudo boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE IF NOT EXISTS campaigns (
     campaign_id text PRIMARY KEY,
     name text NOT NULL,
     channel text NOT NULL,
-    daily_budget_usd numeric(10, 2) NOT NULL CHECK (daily_budget_usd >= 0)
+    daily_budget_usd numeric(10, 2) NOT NULL CHECK (daily_budget_usd >= 0),
+    is_pseudo boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE IF NOT EXISTS calls (
@@ -67,8 +69,13 @@ CREATE TABLE IF NOT EXISTS calls (
     revenue_usd numeric(10, 2) CHECK (revenue_usd >= 0),
     agent_id text,
     updated_at timestamptz NOT NULL,
-    dq_flag text
+    dq_flag text,
+    is_pseudo boolean NOT NULL DEFAULT false
 );
+
+ALTER TABLE locations ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 
 DO $$
 BEGIN

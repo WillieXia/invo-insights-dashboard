@@ -22,6 +22,10 @@ import type {
 const REFRESH_MS = 60 * 60 * 1000;
 const FILTER_DEBOUNCE_MS = 250;
 
+function formatStart(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
 function readFilters(): Filters {
   const p = new URLSearchParams(window.location.search);
   const from = p.get("from") ?? "";
@@ -38,6 +42,7 @@ function readFilters(): Filters {
     to,
     sources: p.getAll("source").filter((s) => SOURCE_ID_PATTERN.test(s)),
     outcomes: p.getAll("outcome").filter((o): o is Outcome => (OUTCOMES as readonly string[]).includes(o)),
+    pseudo: p.get("pseudo") === "1",
   };
 }
 
@@ -51,6 +56,7 @@ function writeFilters(f: Filters, granularity: Granularity) {
   }
   f.sources.forEach((s) => p.append("source", s));
   f.outcomes.forEach((o) => p.append("outcome", o));
+  if (f.pseudo) p.set("pseudo", "1");
   p.set("view", granularity);
   window.history.replaceState(null, "", `?${p.toString()}`);
 }
@@ -76,13 +82,22 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     api
-      .filterOptions(controller.signal)
+      .filterOptions(filters.pseudo, controller.signal)
       .then(setOptions)
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
       });
     return () => controller.abort();
-  }, [refreshTick]);
+  }, [refreshTick, filters.pseudo]);
+
+  useEffect(() => {
+    if (!options) return;
+    const known = new Set(options.sources.map((s) => s.id));
+    setFilters((f) => {
+      const kept = f.sources.filter((s) => known.has(s));
+      return kept.length === f.sources.length ? f : { ...f, sources: kept };
+    });
+  }, [options]);
 
   useEffect(() => {
     const id = window.setInterval(() => setRefreshTick((t) => t + 1), REFRESH_MS);
@@ -145,6 +160,14 @@ export default function App() {
           loading={loading}
         />
       )}
+      {loaded?.has_pseudo && filters.pseudo && (
+        <p className="pseudo-banner" role="status">
+          Pseudo data is included.{" "}
+          {loaded.real_start
+            ? `Calls before ${formatStart(loaded.real_start)} are synthetic test data, not real calls.`
+            : "Every call shown is synthetic test data, not a real call."}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -153,7 +176,12 @@ export default function App() {
       <KpiStrip summary={summary} />
       <div className="grid">
         <OutcomesBySource data={bySource} />
-        <VolumeChart data={volume} granularity={granularity} onGranularityChange={setGranularity} />
+        <VolumeChart
+          data={volume}
+          granularity={granularity}
+          onGranularityChange={setGranularity}
+          realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
+        />
       </div>
       {requested && requested.from && requested.to && <CallFeed filters={requested} />}
     </div>

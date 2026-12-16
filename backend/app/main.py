@@ -48,8 +48,8 @@ def health() -> dict:
 
 
 @app.get("/api/filters", response_model=FilterOptions)
-def filter_options() -> dict:
-    return queries.get_filter_options()
+def filter_options(include_pseudo: bool = False) -> dict:
+    return queries.get_filter_options(include_pseudo)
 
 
 @app.get("/api/summary", response_model=Summary)

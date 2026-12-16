@@ -10,6 +10,7 @@ export interface CallRow {
   answered: boolean;
   revenue: number | null;
   agent_id: string | null;
+  is_pseudo: boolean;
 }
 
 export interface FilterOptions {
@@ -18,6 +19,8 @@ export interface FilterOptions {
   min_date: string | null;
   max_date: string | null;
   max_window_days: number;
+  real_start: string | null;
+  has_pseudo: boolean;
 }
 
 export interface Health {

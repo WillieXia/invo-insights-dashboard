@@ -1,10 +1,22 @@
-import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type { Granularity, VolumePoint } from "../types";
 
 interface Props {
   data: VolumePoint[] | null;
   granularity: Granularity;
   onGranularityChange: (g: Granularity) => void;
+  realStart: string | null;
 }
 
 function formatBucket(iso: string, granularity: Granularity): string {
@@ -15,7 +27,20 @@ function formatBucket(iso: string, granularity: Granularity): string {
   return `${day} ${hour}`;
 }
 
-export function VolumeChart({ data, granularity, onGranularityChange }: Props) {
+const BUCKET_MS: Record<Granularity, number> = { hour: 3_600_000, day: 86_400_000 };
+
+function boundaryBucket(data: VolumePoint[], granularity: Granularity, realStart: string | null): string | null {
+  if (!realStart) return null;
+  const at = Date.parse(realStart);
+  const hit = data.find((p) => {
+    const start = Date.parse(p.bucket);
+    return start <= at && at < start + BUCKET_MS[granularity];
+  });
+  return hit && hit.bucket !== data[0].bucket ? hit.bucket : null;
+}
+
+export function VolumeChart({ data, granularity, onGranularityChange, realStart }: Props) {
+  const boundary = data ? boundaryBucket(data, granularity, realStart) : null;
   return (
     <section className="card" aria-label="Call volume over time">
       <header className="card-header">
@@ -46,6 +71,14 @@ export function VolumeChart({ data, granularity, onGranularityChange }: Props) {
             <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
             <Tooltip labelFormatter={(v) => formatBucket(String(v), granularity)} />
             <Legend />
+            {boundary && (
+              <ReferenceLine
+                x={boundary}
+                stroke="#c0392b"
+                strokeDasharray="4 4"
+                label={{ value: "Real data starts", position: "insideTopLeft", fontSize: 12, fill: "#c0392b" }}
+              />
+            )}
             <Bar dataKey="calls" name="Calls" fill="#9db7d5" isAnimationActive={false} />
             <Line dataKey="booked" name="Booked" stroke="#2e8b57" strokeWidth={2} dot={false} isAnimationActive={false} />
           </ComposedChart>

@@ -40,6 +40,7 @@ export interface Filters {
   to: string;
   sources: string[];
   outcomes: Outcome[];
+  pseudo: boolean;
 }
 
 export const SOURCE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
