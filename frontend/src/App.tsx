@@ -1,17 +1,26 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { FilterBar, presetRange } from "./components/FilterBar";
+import { FilterBar, resolveFilters } from "./components/FilterBar";
 import { KpiStrip } from "./components/KpiStrip";
-import { OUTCOMES } from "./types";
-import type { FilterOptions, Filters, Outcome, Summary } from "./types";
+import { OUTCOMES, RANGE_KEYS } from "./types";
+import type { FilterOptions, Filters, Outcome, RangeKey, Summary } from "./types";
 
 const REFRESH_MS = 60 * 60 * 1000;
 
 function readFilters(): Filters {
   const p = new URLSearchParams(window.location.search);
+  const from = p.get("from") ?? "";
+  const to = p.get("to") ?? "";
+  const rangeParam = p.get("range");
+  const range: RangeKey = (RANGE_KEYS as readonly string[]).includes(rangeParam ?? "")
+    ? (rangeParam as RangeKey)
+    : from && to
+      ? "custom"
+      : "7d";
   return {
-    from: p.get("from") ?? "",
-    to: p.get("to") ?? "",
+    range,
+    from,
+    to,
     sources: p.getAll("source"),
     outcomes: p.getAll("outcome").filter((o): o is Outcome => (OUTCOMES as readonly string[]).includes(o)),
   };
@@ -19,8 +28,12 @@ function readFilters(): Filters {
 
 function writeFilters(f: Filters) {
   const p = new URLSearchParams();
-  if (f.from) p.set("from", f.from);
-  if (f.to) p.set("to", f.to);
+  if (f.range === "custom") {
+    if (f.from) p.set("from", f.from);
+    if (f.to) p.set("to", f.to);
+  } else {
+    p.set("range", f.range);
+  }
   f.sources.forEach((s) => p.append("source", s));
   f.outcomes.forEach((o) => p.append("outcome", o));
   window.history.replaceState(null, "", `?${p.toString()}`);
@@ -35,19 +48,18 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const effective = useMemo(() => (options ? resolveFilters(options, filters) : null), [options, filters]);
+
   useEffect(() => {
     const controller = new AbortController();
     api
       .filterOptions(controller.signal)
-      .then((o) => {
-        setOptions(o);
-        setFilters((f) => (f.from && f.to ? f : { ...f, ...presetRange(o, 7) }));
-      })
+      .then(setOptions)
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
       });
     return () => controller.abort();
-  }, []);
+  }, [refreshTick]);
 
   useEffect(() => {
     const id = window.setInterval(() => setRefreshTick((t) => t + 1), REFRESH_MS);
@@ -55,13 +67,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!options || !filters.from || !filters.to) return;
     writeFilters(filters);
+  }, [filters]);
+
+  useEffect(() => {
+    if (!effective || !effective.from || !effective.to) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
     api
-      .summary(filters, controller.signal)
+      .summary(effective, controller.signal)
       .then((s) => {
         setSummary(s);
         setLastUpdated(new Date());
@@ -73,7 +88,7 @@ export default function App() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [options, filters, refreshTick]);
+  }, [effective]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
 

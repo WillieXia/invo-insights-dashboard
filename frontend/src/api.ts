@@ -18,11 +18,20 @@ function toParams(filters: Filters, extra: Record<string, string> = {}): string 
   return params.toString();
 }
 
+function errorMessage(detail: unknown, status: number): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail.map((d: { msg?: unknown }) => (typeof d?.msg === "string" ? d.msg : JSON.stringify(d)));
+    if (messages.length) return messages.join("; ");
+  }
+  return `Request failed (${status})`;
+}
+
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed (${response.status})`);
+    const body: { detail?: unknown } = await response.json().catch(() => ({}));
+    throw new Error(errorMessage(body.detail, response.status));
   }
   return response.json() as Promise<T>;
 }
