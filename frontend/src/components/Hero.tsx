@@ -27,12 +27,21 @@ interface Props {
   dates: string;
   sources: SourceOutcomes[] | null;
   priorSources: SourceOutcomes[] | null;
+  roasValid: boolean;
   children: ReactNode;
 }
 
-function TopSources({ sources, priorSources }: { sources: SourceOutcomes[]; priorSources: SourceOutcomes[] | null }) {
+function TopSources({
+  sources,
+  priorSources,
+  roasValid,
+}: {
+  sources: SourceOutcomes[];
+  priorSources: SourceOutcomes[] | null;
+  roasValid: boolean;
+}) {
   const total = sources.reduce((sum, s) => sum + s.revenue, 0);
-  const top = [...sources].sort((a, b) => b.revenue - a.revenue).slice(0, TOP);
+  const top = sources.filter((s) => s.revenue > 0).sort((a, b) => b.revenue - a.revenue).slice(0, TOP);
   const max = top[0]?.revenue ?? 0;
   const prior = new Map((priorSources ?? []).map((s) => [s.source_id, s.revenue]));
 
@@ -55,7 +64,7 @@ function TopSources({ sources, priorSources }: { sources: SourceOutcomes[]; prio
                   <span className="hero-source-name" title={s.source}>
                     {s.source}
                   </span>
-                  <span className="hero-source-roas">{s.spend > 0 ? `${formatRoas(s.revenue / s.spend)} ROAS` : "no spend"}</span>
+                  <span className="hero-source-roas">{s.spend <= 0 ? "no spend" : roasValid ? `${formatRoas(s.revenue / s.spend)} ROAS` : "ROAS n/a"}</span>
                   <span className="hero-source-value">{compact.format(s.revenue)}</span>
                 </div>
                 <div className="hero-source-row">
@@ -76,7 +85,18 @@ function TopSources({ sources, priorSources }: { sources: SourceOutcomes[]; prio
   );
 }
 
-export function Hero({ summary, delta: change, label, emptyText, rangeLabel, dates, sources, priorSources, children }: Props) {
+export function Hero({
+  summary,
+  delta: change,
+  label,
+  emptyText,
+  rangeLabel,
+  dates,
+  sources,
+  priorSources,
+  roasValid,
+  children,
+}: Props) {
   return (
     <section className="hero" aria-label="Booked revenue">
       <div className="hero-bg" aria-hidden="true">
@@ -100,7 +120,7 @@ export function Hero({ summary, delta: change, label, emptyText, rangeLabel, dat
         </div>
         <p className="hero-sub">{dates}</p>
       </div>
-      {sources && sources.length > 0 && <TopSources sources={sources} priorSources={priorSources} />}
+      {sources && sources.length > 0 && <TopSources sources={sources} priorSources={priorSources} roasValid={roasValid} />}
       <div className="hero-controls">{children}</div>
     </section>
   );

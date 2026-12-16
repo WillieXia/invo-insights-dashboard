@@ -15,13 +15,28 @@ const path = geoPath();
 const number = new Intl.NumberFormat("en-US");
 const percent = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : "n/a");
 
-const CITIES: Record<string, { city: string; coords: [number, number] }> = {
-  "America/Los_Angeles": { city: "Los Angeles", coords: [-118.2437, 34.0522] },
-  "America/Phoenix": { city: "Phoenix", coords: [-112.074, 33.4484] },
-  "America/Denver": { city: "Denver", coords: [-104.9903, 39.7392] },
-  "America/Chicago": { city: "Chicago", coords: [-87.6298, 41.8781] },
-  "America/New_York": { city: "New York", coords: [-74.006, 40.7128] },
+const ZONES: Record<string, { label: string; coords: [number, number] }> = {
+  hawaii: { label: "Hawaii time", coords: [-157.8583, 21.3069] },
+  alaska: { label: "Alaska time", coords: [-149.9003, 61.2181] },
+  pacific: { label: "Pacific time", coords: [-120.5, 38.5] },
+  arizona: { label: "Arizona time", coords: [-111.7, 34.2] },
+  mountain: { label: "Mountain time", coords: [-106.5, 40.5] },
+  central: { label: "Central time", coords: [-93.5, 37.5] },
+  eastern: { label: "Eastern time", coords: [-80.5, 38.5] },
 };
+
+function zoneOf(tz: string): string | null {
+  if (tz === "Pacific/Honolulu") return "hawaii";
+  if (["America/Anchorage", "America/Juneau", "America/Sitka", "America/Nome", "America/Yakutat"].includes(tz)) return "alaska";
+  if (tz === "America/Los_Angeles") return "pacific";
+  if (tz === "America/Phoenix") return "arizona";
+  if (tz === "America/Denver" || tz === "America/Boise") return "mountain";
+  if (tz === "America/Chicago" || tz === "America/Menominee" || tz.startsWith("America/North_Dakota/")) return "central";
+  if (tz === "America/Indiana/Knox" || tz === "America/Indiana/Tell_City") return "central";
+  if (tz === "America/New_York" || tz === "America/Detroit" || tz.startsWith("America/Indiana/")) return "eastern";
+  if (tz.startsWith("America/Kentucky/")) return "eastern";
+  return null;
+}
 
 interface Shapes {
   nation: string;
@@ -30,7 +45,7 @@ interface Shapes {
 
 interface Pin {
   office: OfficeMetrics;
-  city: string;
+  zone: string;
   cx: number;
   cy: number;
   x: number;
@@ -73,15 +88,16 @@ function layout(offices: OfficeMetrics[]): { pins: Pin[]; unmapped: OfficeMetric
   const groups = new Map<string, OfficeMetrics[]>();
   const unmapped: OfficeMetrics[] = [];
   for (const o of offices) {
-    if (!CITIES[o.timezone]) {
+    const zone = zoneOf(o.timezone);
+    if (!zone) {
       unmapped.push(o);
       continue;
     }
-    groups.set(o.timezone, [...(groups.get(o.timezone) ?? []), o]);
+    groups.set(zone, [...(groups.get(zone) ?? []), o]);
   }
   const pins: Pin[] = [];
-  for (const [tz, members] of groups) {
-    const point = projection(CITIES[tz].coords);
+  for (const [zone, members] of groups) {
+    const point = projection(ZONES[zone].coords);
     if (!point) {
       unmapped.push(...members);
       continue;
@@ -92,7 +108,7 @@ function layout(offices: OfficeMetrics[]): { pins: Pin[]; unmapped: OfficeMetric
       const angle = Math.PI + (i * 2 * Math.PI) / members.length;
       pins.push({
         office,
-        city: CITIES[tz].city,
+        zone: ZONES[zone].label,
         cx,
         cy,
         x: cx + spread * Math.cos(angle),
@@ -129,7 +145,7 @@ function Details({ pin, valid }: { pin: Pin; valid: Validity }) {
       <div className="office-tip-head">
         <strong>{o.name}</strong>
         <span>
-          {pin.city} area · {o.timezone.replace("America/", "").replace("_", " ")} time
+          {pin.zone} · {o.timezone}
         </span>
       </div>
       <div className="office-tip-hero">
@@ -193,7 +209,7 @@ export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid
                 <line key={`l-${p.office.location_id}`} x1={p.cx} y1={p.cy} x2={p.x} y2={p.y} className="map-leader" />
               ))}
               {hubs.map((p) => (
-                <circle key={`h-${p.city}`} cx={p.cx} cy={p.cy} r={3} className="map-hub" />
+                <circle key={`h-${p.zone}`} cx={p.cx} cy={p.cy} r={3} className="map-hub" />
               ))}
               {pins.map((p) => (
                 <circle
@@ -232,8 +248,9 @@ export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid
             })}
           </ol>
           {failed && <p className="card-foot">The map outline could not load; pins and the office list are still accurate.</p>}
+          <p className="card-foot">Pins mark each office's time zone, not its street address.</p>
           {unmapped.length > 0 && (
-            <p className="card-foot">Not on the map (unknown location): {unmapped.map((o) => o.name).join(", ")}</p>
+            <p className="card-foot">Not on the map (time zone outside the US): {unmapped.map((o) => o.name).join(", ")}</p>
           )}
         </div>
       )}

@@ -358,6 +358,7 @@ export default function App() {
               dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
               sources={bySource}
               priorSources={paired?.status === "ok" ? paired.rows : null}
+              roasValid={valid.perBooking}
             >
               <FilterBar options={loaded} filters={filters} onChange={setFilters} />
             </Hero>
@@ -403,7 +404,7 @@ export default function App() {
             valid={valid}
           />
           <ReturnBySource data={bySource} valid={valid} />
-          <OutcomesBySource data={bySource} />
+          <OutcomesBySource data={bySource && bySource.filter((s) => s.total > 0)} />
           <OfficeMap data={offices} valid={valid} />
           {requested && requested.from && requested.to && <CallFeed filters={requested} />}
         </main>
