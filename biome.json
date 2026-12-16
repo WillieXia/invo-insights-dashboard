@@ -1,0 +1,19 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "files": { "includes": ["frontend/src/**", "frontend/tests/**", "frontend/*.ts", "!frontend/src/api-schema.ts"] },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true,
+      "a11y": { "useSemanticElements": "off" },
+      "complexity": { "useOptionalChain": "off", "useMathMinMax": "off" },
+      "style": { "noNonNullAssertion": "off", "noDescendingSpecificity": "off" },
+      "suspicious": { "useIterableCallbackReturn": "off", "noArrayIndexKey": "off" },
+      "correctness": {
+        "useExhaustiveDependencies": { "level": "error", "options": { "reportUnnecessaryDependencies": false } }
+      }
+    }
+  }
+}
