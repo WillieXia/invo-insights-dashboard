@@ -1,0 +1,61 @@
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+
+from fastapi import HTTPException, Query
+
+from .db import cursor
+
+OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
+UNATTRIBUTED = "Unattributed"
+DEFAULT_WINDOW = timedelta(days=7)
+MAX_WINDOW = timedelta(days=90)
+MAX_SOURCES = 20
+
+
+@dataclass(frozen=True)
+class Filters:
+    start: datetime
+    end: datetime
+    sources: tuple[str, ...]
+    outcomes: tuple[str, ...]
+
+
+def latest_call_time() -> datetime:
+    with cursor() as cur:
+        cur.execute("SELECT max(started_at) AS latest FROM calls")
+        latest = cur.fetchone()["latest"]
+    if latest is None:
+        raise HTTPException(status_code=404, detail="no calls loaded")
+    return latest
+
+
+def _parse(value: str, name: str, exclusive_end: bool) -> datetime:
+    try:
+        if len(value) == 10:
+            parsed = datetime.combine(date.fromisoformat(value), datetime.min.time(), tzinfo=timezone.utc)
+            return parsed + timedelta(days=1) if exclusive_end else parsed
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"invalid {name}: {value!r}")
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def get_filters(
+    from_: str | None = Query(None, alias="from"),
+    to: str | None = Query(None),
+    source: list[str] = Query(default=[]),
+    outcome: list[str] = Query(default=[]),
+) -> Filters:
+    bad = [o for o in outcome if o not in OUTCOMES]
+    if bad:
+        raise HTTPException(status_code=400, detail=f"unknown outcome: {bad[0]!r}")
+    if len(source) > MAX_SOURCES:
+        raise HTTPException(status_code=400, detail="too many sources")
+
+    end = _parse(to, "to", True) if to else latest_call_time() + timedelta(seconds=1)
+    start = _parse(from_, "from", False) if from_ else end - DEFAULT_WINDOW
+    if start >= end:
+        raise HTTPException(status_code=400, detail="from must be before to")
+    if end - start > MAX_WINDOW:
+        raise HTTPException(status_code=400, detail="date range too large")
+    return Filters(start=start, end=end, sources=tuple(source), outcomes=tuple(outcome))
