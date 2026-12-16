@@ -27,7 +27,7 @@ export const OUTCOME_COLORS: Record<Outcome, string> = {
   unknown: "#cfd3d7",
 };
 
-export const RANGE_KEYS = ["7d", "30d", "all", "custom"] as const;
+export const RANGE_KEYS = ["7d", "30d", "3m", "6m", "1y", "custom"] as const;
 
 export type RangeKey = (typeof RANGE_KEYS)[number];
 
