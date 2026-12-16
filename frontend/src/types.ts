@@ -27,7 +27,12 @@ export const OUTCOME_COLORS: Record<Outcome, string> = {
   unknown: "#cfd3d7",
 };
 
+export const RANGE_KEYS = ["7d", "30d", "all", "custom"] as const;
+
+export type RangeKey = (typeof RANGE_KEYS)[number];
+
 export interface Filters {
+  range: RangeKey;
   from: string;
   to: string;
   sources: string[];
@@ -39,6 +44,7 @@ export interface FilterOptions {
   outcomes: Outcome[];
   min_date: string;
   max_date: string;
+  max_window_days: number;
 }
 
 export interface Summary {
