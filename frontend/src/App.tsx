@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { CallFeed } from "./components/CallFeed";
+import { DiagnosticsView } from "./components/DiagnosticsView";
 import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
 import { Hero } from "./components/Hero";
 import { KpiStrip } from "./components/KpiStrip";
 import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
+import { POLL_BACKGROUND_MS, POLL_VISIBLE_MS, formatUtc, hintLabel, toneOf } from "./diagnostics";
 import { compareSummaries, comparisonWindows } from "./period";
 import type { ComparisonWindows, PriorResult } from "./period";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
+import { useDiagnostics } from "./useDiagnostics";
 import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN, hasData } from "./types";
 import type {
   FilterOptions,
@@ -31,6 +34,12 @@ interface Snapshot {
   windows: ComparisonWindows | null;
 }
 const HOURLY_MAX_DAYS = 31;
+
+type Tab = "dashboard" | "diagnostics";
+
+function readTab(): Tab {
+  return new URLSearchParams(window.location.search).get("tab") === "diagnostics" ? "diagnostics" : "dashboard";
+}
 
 function spanDays(from: string, to: string): number {
   return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
@@ -60,7 +69,7 @@ function readFilters(): Filters {
   };
 }
 
-function writeFilters(f: Filters, granularity: Granularity) {
+function writeFilters(f: Filters, granularity: Granularity, tab: Tab) {
   const p = new URLSearchParams();
   if (f.range === "custom") {
     if (f.from) p.set("from", f.from);
@@ -72,10 +81,12 @@ function writeFilters(f: Filters, granularity: Granularity) {
   f.outcomes.forEach((o) => p.append("outcome", o));
   if (f.pseudo) p.set("pseudo", "1");
   p.set("view", granularity);
+  if (tab === "diagnostics") p.set("tab", "diagnostics");
   window.history.replaceState(null, "", `?${p.toString()}`);
 }
 
 export default function App() {
+  const [tab, setTab] = useState<Tab>(readTab);
   const [options, setOptions] = useState<FilterOptions | null>(null);
   const [optionsPseudo, setOptionsPseudo] = useState<boolean | null>(null);
   const [filters, setFilters] = useState<Filters>(readFilters);
@@ -138,8 +149,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    writeFilters(filters, granularity);
-  }, [filters, granularity]);
+    writeFilters(filters, granularity, tab);
+  }, [filters, granularity, tab]);
 
   useEffect(() => {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
@@ -200,6 +211,17 @@ export default function App() {
   }, [settled]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
+  const diagnostics = useDiagnostics(tab === "diagnostics" ? POLL_VISIBLE_MS : POLL_BACKGROUND_MS);
+  const refreshDiagnostics = diagnostics.refresh;
+  const showTab = useCallback(
+    (next: Tab) => {
+      setTab(next);
+      if (next === "diagnostics") refreshDiagnostics();
+      window.scrollTo({ top: 0 });
+    },
+    [refreshDiagnostics],
+  );
+  const hint = hintLabel(diagnostics.state);
   const paired = summary && summaryFor === settled && priorResult?.for === settled ? priorResult.result : null;
   const comparison = summary && paired ? compareSummaries(summary, paired) : null;
   const compareLabel = windows?.prior?.label ?? null;
@@ -212,71 +234,120 @@ export default function App() {
             <span className="brand-mark" aria-hidden="true" />
             INVO Insights
           </a>
-          <div className="topnav-links">
-            <a href="#top" aria-current="page">
-              Overview
-            </a>
-            <a href="#sources">Sources</a>
-            <a href="#volume">Volume</a>
-            <a href="#calls">Calls</a>
-          </div>
-          <div className="topnav-status">
-            <span className="muted" aria-live="polite">
-              {loading ? "Updating..." : lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : ""}
-            </span>
-            <button type="button" className="button" onClick={refresh} disabled={loading}>
-              Refresh
+          <div className="view-tabs segmented" role="group" aria-label="View">
+            <button type="button" aria-pressed={tab === "dashboard"} onClick={() => showTab("dashboard")}>
+              Dashboard
             </button>
+            <button type="button" aria-pressed={tab === "diagnostics"} onClick={() => showTab("diagnostics")}>
+              Diagnostics
+            </button>
+          </div>
+          {tab === "dashboard" && (
+            <div className="topnav-links">
+              <a href="#top" aria-current="page">
+                Overview
+              </a>
+              <a href="#sources">Sources</a>
+              <a href="#volume">Volume</a>
+              <a href="#calls">Calls</a>
+            </div>
+          )}
+          <div className="topnav-status">
+            {tab === "dashboard" ? (
+              <>
+                {hint && (
+                  <button
+                    type="button"
+                    className={`diag-hint diag-hint-${toneOf(diagnostics.state)}`}
+                    onClick={() => showTab("diagnostics")}
+                    title="Open diagnostics"
+                  >
+                    <span className="diag-hint-dot" aria-hidden="true" />
+                    {hint}
+                  </button>
+                )}
+                <span className="muted" aria-live="polite">
+                  {loading ? "Updating..." : lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : ""}
+                </span>
+                <button type="button" className="button" onClick={refresh} disabled={loading}>
+                  Refresh
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="muted" aria-live="polite">
+                  {diagnostics.loading
+                    ? "Checking..."
+                    : diagnostics.state.kind === "loading"
+                      ? ""
+                      : `Polled ${formatUtc(diagnostics.state.at.toISOString())} · every ${POLL_VISIBLE_MS / 1000} s`}
+                </span>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={diagnostics.refresh}
+                  disabled={diagnostics.loading}
+                >
+                  Refresh
+                </button>
+              </>
+            )}
           </div>
         </div>
       </nav>
-      <main className="app" id="top">
-        {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
-        {loaded && effective && (
-          <Hero
+      {tab === "diagnostics" ? (
+        <main className="app" id="top">
+          <DiagnosticsView state={diagnostics.state} />
+        </main>
+      ) : (
+        <main className="app" id="top">
+          {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
+          {loaded && effective && (
+            <Hero
+              summary={summary}
+              delta={comparison ? comparison.deltas.revenue : undefined}
+              emptyText={comparison?.emptyText ?? ""}
+              label={compareLabel}
+              rangeLabel={RANGE_LABELS[filters.range]}
+              dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
+              volume={volume}
+            >
+              <FilterBar options={loaded} filters={filters} onChange={setFilters} />
+            </Hero>
+          )}
+          {loaded?.has_pseudo && filters.pseudo && (
+            <p className="pseudo-banner" role="status">
+              Pseudo data is included.{" "}
+              {loaded.real_start
+                ? `Calls before ${formatStart(loaded.real_start)} are synthetic test data, not real calls.`
+                : "Every call shown is synthetic test data, not a real call."}
+            </p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <KpiStrip
             summary={summary}
-            delta={comparison ? comparison.deltas.revenue : undefined}
-            emptyText={comparison?.emptyText ?? ""}
+            deltas={comparison?.deltas ?? null}
             label={compareLabel}
-            rangeLabel={RANGE_LABELS[filters.range]}
-            dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
-            volume={volume}
-          >
-            <FilterBar options={loaded} filters={filters} onChange={setFilters} />
-          </Hero>
-        )}
-        {loaded?.has_pseudo && filters.pseudo && (
-          <p className="pseudo-banner" role="status">
-            Pseudo data is included.{" "}
-            {loaded.real_start
-              ? `Calls before ${formatStart(loaded.real_start)} are synthetic test data, not real calls.`
-              : "Every call shown is synthetic test data, not a real call."}
-          </p>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <KpiStrip
-          summary={summary}
-          deltas={comparison?.deltas ?? null}
-          label={compareLabel}
-          emptyText={comparison?.emptyText ?? ""}
-        />
-        <div className="grid">
-          <OutcomeMix data={bySource} />
-          <VolumeChart
-            data={volume}
-            granularity={volumeGranularity}
-            hourlyAllowed={hourlyAllowed}
-            onGranularityChange={setGranularity}
-            realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
+            emptyText={comparison?.emptyText ?? ""}
           />
-        </div>
-        <OutcomesBySource data={bySource} />
-        {requested && requested.from && requested.to && <CallFeed filters={requested} />}
-      </main>
+          <div className="grid">
+            <OutcomeMix data={bySource} />
+            <VolumeChart
+              data={volume}
+              granularity={volumeGranularity}
+              hourlyAllowed={hourlyAllowed}
+              onGranularityChange={setGranularity}
+              realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
+            />
+          </div>
+          <OutcomesBySource data={bySource} />
+          {requested && requested.from && requested.to && <CallFeed filters={requested} />}
+        </main>
+      )}
     </div>
   );
 }

@@ -7,6 +7,9 @@ import type {
   Summary,
   VolumePoint,
 } from "./types";
+import { isDiagnostics } from "./diagnostics";
+import type { Diagnostics } from "./api-schema";
+import { requestLog } from "./requestLog";
 
 function toParams(filters: Filters, extra: Record<string, string> = {}): string {
   const params = new URLSearchParams();
@@ -29,15 +32,37 @@ function errorMessage(detail: unknown, status: number): string {
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal });
+  let response: Response;
+  try {
+    response = await fetch(path, { signal });
+  } catch (e) {
+    if (!signal?.aborted) {
+      const message = e instanceof Error ? e.message : String(e);
+      requestLog.record({ path, status: null, message: `Network error: ${message}`, retryAfter: null });
+    }
+    throw e;
+  }
   if (!response.ok) {
     const body: { detail?: unknown } = await response.json().catch(() => ({}));
-    throw new Error(errorMessage(body.detail, response.status));
+    const message = errorMessage(body.detail, response.status);
+    if (!signal?.aborted) {
+      requestLog.record({ path, status: response.status, message, retryAfter: response.headers.get("Retry-After") });
+    }
+    throw new Error(message);
   }
   return response.json() as Promise<T>;
 }
 
+async function getDiagnostics(signal?: AbortSignal): Promise<Diagnostics> {
+  const response = await fetch("/api/diagnostics", { signal, cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const body: unknown = await response.json().catch(() => null);
+  if (!isDiagnostics(body)) throw new Error("unexpected response");
+  return body;
+}
+
 export const api = {
+  diagnostics: getDiagnostics,
   filterOptions: (includePseudo: boolean, signal?: AbortSignal) =>
     getJson<FilterOptions>(includePseudo ? "/api/filters?include_pseudo=true" : "/api/filters", signal),
   summary: (f: Filters, signal?: AbortSignal) =>
