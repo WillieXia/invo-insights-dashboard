@@ -20,16 +20,24 @@ def _where(f: Filters) -> tuple[sql.Composable, dict]:
     params: dict = {"start": f.start, "end": f.end}
     if f.sources:
         ids = [s for s in f.sources if s != UNATTRIBUTED_ID]
-        matches: list[sql.Composable] = []
+        sources: list[sql.Composable] = []
         if ids:
-            matches.append(sql.SQL("c.campaign_id = ANY(%(source_ids)s)"))
+            sources.append(sql.SQL("c.campaign_id = ANY(%(source_ids)s)"))
             params["source_ids"] = ids
         if UNATTRIBUTED_ID in f.sources:
-            matches.append(sql.SQL("c.campaign_id IS NULL"))
-        clauses.append(sql.SQL("({})").format(sql.SQL(" OR ").join(matches)))
+            sources.append(sql.SQL("c.campaign_id IS NULL"))
+        clauses.append(sql.SQL("({})").format(sql.SQL(" OR ").join(sources)))
     if f.outcomes:
-        clauses.append(sql.SQL("{} = ANY(%(outcomes)s)").format(OUTCOME_EXPR))
-        params["outcomes"] = list(f.outcomes)
+        stored = [o for o in f.outcomes if o != "unknown"]
+        matches: list[sql.Composable] = []
+        if stored:
+            matches.append(sql.SQL("c.outcome = ANY(%(outcomes)s)"))
+            params["outcomes"] = stored
+        if "unknown" in f.outcomes:
+            matches.append(sql.SQL("(c.outcome IS NULL AND c.answered)"))
+        if "missed" in f.outcomes:
+            matches.append(sql.SQL("(c.outcome IS NULL AND NOT c.answered)"))
+        clauses.append(sql.SQL("({})").format(sql.SQL(" OR ").join(matches)))
     return sql.SQL(" AND ").join(clauses), params
 
 

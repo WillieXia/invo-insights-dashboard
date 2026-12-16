@@ -73,3 +73,18 @@ def test_sql_injection_is_inert(client, truth):
     assert unknown.status_code == 200
     assert unknown.json()["calls"] == 0
     assert client.get("/api/summary", params=full).json()["calls"] == truth["calls"]
+
+
+@pytest.mark.parametrize("outcome", OUTCOMES)
+def test_each_outcome_filter_matches_its_label_counts(client, truth, outcome):
+    unfiltered = client.get("/api/outcomes-by-source", params=truth["full"]).json()
+    expected = sum(r[outcome] for r in unfiltered)
+    filtered = client.get("/api/summary", params={**truth["full"], "outcome": outcome}).json()
+    assert filtered["calls"] == expected
+
+
+def test_combined_outcome_filter_is_a_union(client, truth):
+    unfiltered = client.get("/api/outcomes-by-source", params=truth["full"]).json()
+    expected = sum(r["missed"] + r["unknown"] for r in unfiltered)
+    filtered = client.get("/api/summary", params={**truth["full"], "outcome": ["missed", "unknown"]}).json()
+    assert filtered["calls"] == expected
