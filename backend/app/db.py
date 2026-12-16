@@ -36,6 +36,15 @@ def pool_settings() -> dict:
     }
 
 
+def check_connection(conn: Connection[DictRow]) -> None:
+    autocommit = conn.autocommit
+    conn.autocommit = True
+    try:
+        conn.execute("")
+    finally:
+        conn.autocommit = autocommit
+
+
 def open_pool() -> ConnectionPool[Connection[DictRow]]:
     global _pool
     if _pool is None:
@@ -44,7 +53,7 @@ def open_pool() -> ConnectionPool[Connection[DictRow]]:
             connection_class=Connection[DictRow],
             **pool_settings(),
             kwargs={"row_factory": dict_row, "options": SESSION_OPTIONS},
-            check=ConnectionPool.check_connection,
+            check=check_connection,
             open=True,
         )
     return _pool
