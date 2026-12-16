@@ -1,4 +1,4 @@
-import type { KpiSummary, RangeKey } from "./types";
+import type { KpiSummary } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -20,32 +20,26 @@ export interface PriorRange {
   label: string;
 }
 
-const PRIOR_LABELS: Record<RangeKey, string> = {
-  "7d": "vs prior 7 days",
-  "30d": "vs prior 30 days",
-  "3m": "vs prior 3 months",
-  "6m": "vs prior 6 months",
-  "1y": "vs prior year",
-  custom: "vs prior period",
-};
+export interface ComparisonWindows {
+  currentTo: string;
+  prior: PriorRange | null;
+}
 
-export function priorRange(
-  range: RangeKey,
+export function comparisonWindows(
   from: string,
   to: string,
   earliest: string,
   latest?: string,
-): PriorRange | null {
+): ComparisonWindows | null {
   if (!from || !to) return null;
-  const start = Date.parse(`${from}T00:00:00Z`);
-  const end = latest && latest.slice(0, 10) === to ? Date.parse(latest) + 1000 : Date.parse(`${to}T00:00:00Z`) + DAY_MS;
-  const priorStart = start - (end - start);
-  if (priorStart < Date.parse(earliest)) return null;
-  return {
-    from: new Date(priorStart).toISOString(),
-    to: new Date(start).toISOString(),
-    label: PRIOR_LABELS[range],
-  };
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
+  const partial = latest !== undefined && latest.slice(0, 10) === to;
+  const cutoff = partial ? Date.parse(latest) + 1000 : null;
+  const currentTo = cutoff === null ? to : new Date(cutoff).toISOString();
+  const priorFrom = shiftDate(from, days);
+  if (priorFrom < earliest.slice(0, 10)) return { currentTo, prior: null };
+  const priorTo = cutoff === null ? shiftDate(to, days) : new Date(cutoff - days * DAY_MS).toISOString();
+  return { currentTo, prior: { from: priorFrom, to: priorTo, label: `vs prior ${days} days` } };
 }
 
 export interface Delta {
