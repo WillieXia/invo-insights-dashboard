@@ -162,18 +162,29 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
     query = sql.SQL(
         """
         WITH {ctes},
-        source_spend AS (SELECT campaign_id, sum(spend) AS spend FROM allocated GROUP BY 1)
-        SELECT {source_id} AS source_id,
-               COALESCE(max(cm.name), {unattributed}) AS source,
-               COALESCE(max(cm.channel), 'unattributed') AS channel,
-               count(*) AS total,
-               count(*) FILTER (WHERE c.answered) AS answered,
-               {counts},
-               COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue,
-               COALESCE(max(ss.spend), 0)::float8 AS spend
-        {base} LEFT JOIN source_spend ss ON ss.campaign_id = c.campaign_id
-        WHERE {where}
-        GROUP BY 1
+        source_spend AS (SELECT campaign_id, sum(spend) AS spend FROM allocated GROUP BY 1),
+        matched AS (
+            SELECT {source_id} AS source_id,
+                   COALESCE(max(cm.name), {unattributed}) AS source,
+                   COALESCE(max(cm.channel), 'unattributed') AS channel,
+                   count(*) AS total,
+                   count(*) FILTER (WHERE c.answered) AS answered,
+                   {counts},
+                   COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
+            {base} WHERE {where}
+            GROUP BY 1
+        )
+        SELECT COALESCE(m.source_id, ss.campaign_id) AS source_id,
+               COALESCE(m.source, cm.name) AS source,
+               COALESCE(m.channel, cm.channel) AS channel,
+               COALESCE(m.total, 0) AS total,
+               COALESCE(m.answered, 0) AS answered,
+               {zeroed},
+               COALESCE(m.revenue, 0)::float8 AS revenue,
+               COALESCE(ss.spend, 0)::float8 AS spend
+        FROM matched m
+        FULL JOIN source_spend ss ON ss.campaign_id = m.source_id
+        LEFT JOIN campaigns cm ON cm.campaign_id = ss.campaign_id
         ORDER BY total DESC, source
         """
     ).format(
@@ -181,6 +192,7 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
         source_id=SOURCE_ID_EXPR,
         unattributed=sql.Literal(UNATTRIBUTED),
         counts=sql.SQL(", ").join(_outcome_count(o) for o in OUTCOMES),
+        zeroed=sql.SQL(", ").join(sql.SQL("COALESCE(m.{0}, 0) AS {0}").format(sql.Identifier(o)) for o in OUTCOMES),
         base=BASE,
         where=where,
     )
@@ -205,8 +217,11 @@ def get_offices(f: Filters) -> list[dict]:
                    count(*) FILTER (WHERE {outcome} = 'qualified_lead') AS qualified_leads,
                    count(*) FILTER (WHERE {outcome} = 'missed') AS missed,
                    COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue,
+                   count(*) FILTER (WHERE {outcome} = 'booked' AND cm.daily_budget_usd > 0) AS paid_booked,
+                   COALESCE(sum(c.revenue_usd) FILTER (WHERE cm.daily_budget_usd > 0), 0)::float8 AS paid_revenue,
                    count(DISTINCT c.agent_id) AS agents
-            FROM calls c WHERE {where}
+            FROM calls c LEFT JOIN campaigns cm ON cm.campaign_id = c.campaign_id
+            WHERE {where}
             GROUP BY 1
         )
         SELECT l.location_id, l.name, l.timezone,
@@ -216,6 +231,8 @@ def get_offices(f: Filters) -> list[dict]:
                COALESCE(m.qualified_leads, 0) AS qualified_leads,
                COALESCE(m.missed, 0) AS missed,
                COALESCE(m.revenue, 0)::float8 AS revenue,
+               COALESCE(m.paid_booked, 0) AS paid_booked,
+               COALESCE(m.paid_revenue, 0)::float8 AS paid_revenue,
                COALESCE(os.spend, 0)::float8 AS spend,
                COALESCE(m.agents, 0) AS agents
         FROM locations l
@@ -271,7 +288,7 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
 def get_history(f: Filters, granularity: str) -> list[dict]:
     where, params = _where(f)
     step = "1 hour" if granularity == "hour" else "1 day"
-    params.update({"gran": granularity, "step": step, "per_day": 24 if granularity == "hour" else 1})
+    params.update({"gran": granularity, "step": step})
     ctes, spend_params = _spend_ctes(f)
     query = sql.SQL(
         """
@@ -292,13 +309,14 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
                    COALESCE(cm.daily_budget_usd > 0, false) AS paid
             {base} WHERE {where}
         ),
-        b AS (
+        series AS (
             SELECT generate_series(
                 date_trunc(%(gran)s, %(start)s::timestamptz),
                 date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
                 %(step)s::interval
             ) AS bucket
-        )
+        ),
+        b AS (SELECT bucket, count(*) OVER (PARTITION BY bucket::date) AS per_day FROM series)
         SELECT b.bucket,
                count(f.bucket) AS calls,
                count(*) FILTER (WHERE f.answered) AS answered,
@@ -308,7 +326,7 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
                count(*) FILTER (WHERE f.paid) AS paid_calls,
                count(*) FILTER (WHERE f.paid AND f.outcome = 'booked') AS paid_booked,
                COALESCE(sum(f.revenue_usd) FILTER (WHERE f.paid), 0)::float8 AS paid_revenue,
-               COALESCE(max(ds.spend) / %(per_day)s, 0)::float8 AS spend
+               COALESCE(max(ds.spend) / max(b.per_day), 0)::float8 AS spend
         FROM b
         LEFT JOIN f ON f.bucket = b.bucket
         LEFT JOIN daily_spend ds ON ds.day = b.bucket::date

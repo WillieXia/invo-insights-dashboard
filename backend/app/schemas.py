@@ -117,6 +117,8 @@ class OfficeMetrics(BaseModel):
     qualified_leads: int
     missed: int
     revenue: float
+    paid_booked: int
+    paid_revenue: float
     spend: float
     agents: int
 

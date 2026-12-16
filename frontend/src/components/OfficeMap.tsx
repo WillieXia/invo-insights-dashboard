@@ -40,21 +40,31 @@ interface Pin {
 
 type StatesTopology = Topology<{ states: GeometryCollection; nation: GeometryCollection }>;
 
-function useShapes(): Shapes | null {
-  const [shapes, setShapes] = useState<Shapes | null>(null);
+const NO_SHAPES: Shapes = { nation: "", states: "" };
+
+function useShapes(): { shapes: Shapes | null; failed: boolean } {
+  const [state, setState] = useState<{ shapes: Shapes | null; failed: boolean }>({ shapes: null, failed: false });
   useEffect(() => {
     let live = true;
-    import("us-atlas/states-albers-10m.json").then((mod) => {
-      const us = mod.default as unknown as StatesTopology;
-      const nation = path(feature(us, us.objects.nation)) ?? "";
-      const states = path(mesh(us, us.objects.states, (a, b) => a !== b)) ?? "";
-      if (live) setShapes({ nation, states });
-    });
+    import("us-atlas/states-albers-10m.json")
+      .then((mod) => {
+        const us = mod.default as unknown as StatesTopology;
+        const nation = path(feature(us, us.objects.nation)) ?? "";
+        const states = path(mesh(us, us.objects.states, (a, b) => a !== b)) ?? "";
+        if (live) setState({ shapes: { nation, states }, failed: false });
+      })
+      .catch(() => {
+        if (live) setState({ shapes: NO_SHAPES, failed: true });
+      });
     return () => {
       live = false;
     };
   }, []);
-  return shapes;
+  return state;
+}
+
+function paidMetrics(o: OfficeMetrics, valid: Validity) {
+  return spendMetrics({ spend: o.spend, calls: o.calls, booked: o.paid_booked, revenue: o.paid_revenue }, valid);
 }
 
 function layout(offices: OfficeMetrics[]): { pins: Pin[]; unmapped: OfficeMetrics[] } {
@@ -96,7 +106,7 @@ function layout(offices: OfficeMetrics[]): { pins: Pin[]; unmapped: OfficeMetric
 
 function Details({ pin, valid }: { pin: Pin; valid: Validity }) {
   const o = pin.office;
-  const m = spendMetrics({ spend: o.spend, calls: o.calls, booked: o.booked, revenue: o.revenue }, valid);
+  const m = paidMetrics(o, valid);
   const left = pin.x / WIDTH < 0.55;
   const top = Math.min(Math.max(pin.y / HEIGHT, 0.3), 0.7);
   const rows: [string, string][] = [
@@ -153,7 +163,7 @@ function Details({ pin, valid }: { pin: Pin; valid: Validity }) {
 }
 
 export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid: Validity }) {
-  const shapes = useShapes();
+  const { shapes, failed } = useShapes();
   const [active, setActive] = useState<string | null>(null);
   const { pins, unmapped } = useMemo(() => layout(data ?? []), [data]);
   const ranked = useMemo(() => [...(data ?? [])].sort((a, b) => b.revenue - a.revenue), [data]);
@@ -165,7 +175,9 @@ export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid
     <section className="card" id="offices" aria-label="Office performance map">
       <header className="card-header">
         <h2>Offices</h2>
-        <span className="muted">Pin size = booked revenue · spend allocated by each office's share of campaign calls</span>
+        <span className="muted">
+          Pin size = booked revenue · ROAS uses paid-campaign revenue · spend allocated by each office's share of campaign calls
+        </span>
       </header>
       {data === null || shapes === null ? (
         <div className="skeleton map-skeleton" />
@@ -198,7 +210,7 @@ export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid
           </div>
           <ol className="office-list" onPointerLeave={() => setActive(null)}>
             {ranked.map((o) => {
-              const m = spendMetrics({ spend: o.spend, calls: o.calls, booked: o.booked, revenue: o.revenue }, valid);
+              const m = paidMetrics(o, valid);
               const mapped = pins.some((p) => p.office.location_id === o.location_id);
               return (
                 <li key={o.location_id}>
@@ -219,6 +231,7 @@ export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid
               );
             })}
           </ol>
+          {failed && <p className="card-foot">The map outline could not load; pins and the office list are still accurate.</p>}
           {unmapped.length > 0 && (
             <p className="card-foot">Not on the map (unknown location): {unmapped.map((o) => o.name).join(", ")}</p>
           )}

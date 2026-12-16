@@ -142,11 +142,16 @@ def test_source_spend_is_budget_times_active_days(client, truth):
         assert row["spend"] == pytest.approx(expected.get(row["source_id"], 0))
 
 
-def test_spend_ignores_the_outcome_filter(client, truth):
+@pytest.mark.parametrize("outcome", ["booked", "voicemail", "unknown"])
+def test_spend_ignores_the_outcome_filter(client, truth, outcome):
     full = {r["source_id"]: r["spend"] for r in client.get("/api/outcomes-by-source", params=truth["full"]).json()}
-    booked = client.get("/api/outcomes-by-source", params={**truth["full"], "outcome": "booked"}).json()
-    for row in booked:
-        assert row["spend"] == pytest.approx(full[row["source_id"]])
+    rows = client.get("/api/outcomes-by-source", params={**truth["full"], "outcome": outcome}).json()
+    filtered = {r["source_id"]: r["spend"] for r in rows}
+    paid = {k for k, v in full.items() if v > 0}
+    assert paid <= set(filtered)
+    for source_id in paid:
+        assert filtered[source_id] == pytest.approx(full[source_id])
+    assert sum(filtered.values()) == pytest.approx(sum(full.values()))
 
 
 def test_offices_split_calls_and_spend_without_loss(client, truth):
@@ -235,3 +240,20 @@ def test_hourly_history_is_limited_to_thirty_one_days(client):
     allowed = {"from": "2026-09-01", "to": "2026-10-01", "granularity": "hour"}
     assert len(client.get("/api/history", params=allowed).json()) == 31 * 24
     assert client.get("/api/history", params={**allowed, "to": "2026-10-02"}).status_code == 400
+
+
+def test_office_paid_metrics_match_paid_sources(client, truth):
+    offices = client.get("/api/offices", params=truth["full"]).json()
+    paid = [r for r in client.get("/api/outcomes-by-source", params=truth["full"]).json() if r["spend"] > 0]
+    assert sum(o["paid_booked"] for o in offices) == sum(r["booked"] for r in paid)
+    assert sum(o["paid_revenue"] for o in offices) == pytest.approx(sum(r["revenue"] for r in paid))
+    assert all(o["paid_booked"] <= o["booked"] and o["paid_revenue"] <= o["revenue"] + 1e-6 for o in offices)
+
+
+def test_hourly_spend_covers_a_partial_last_day(client, truth):
+    latest = client.get("/api/filters").json()["max_date"]
+    start = (truth["last_day"] - timedelta(days=2)).isoformat()
+    params = {"from": start, "to": latest}
+    daily = client.get("/api/history", params=params).json()
+    hourly = client.get("/api/history", params={**params, "granularity": "hour"}).json()
+    assert sum(h["spend"] for h in hourly) == pytest.approx(sum(d["spend"] for d in daily))

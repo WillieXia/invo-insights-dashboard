@@ -199,11 +199,8 @@ export function FilterBar({ options, filters, onChange }: Props) {
             ))}
           </div>
           <div className="dropdown-foot">
-            <button type="button" onClick={() => onChange({ ...filters, locations: options.locations.map((l) => l.id) })}>
-              Select all
-            </button>
             <button type="button" onClick={() => onChange({ ...filters, locations: [] })}>
-              Clear
+              Show all offices
             </button>
           </div>
         </div>

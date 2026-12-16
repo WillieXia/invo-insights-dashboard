@@ -94,6 +94,8 @@ export interface OfficeMetrics {
   qualified_leads: number;
   missed: number;
   revenue: number;
+  paid_booked: number;
+  paid_revenue: number;
   spend: number;
   agents: number;
 }
