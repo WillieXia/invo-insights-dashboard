@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
 import type { CallRow, Filters } from "../types";
@@ -21,14 +21,17 @@ function formatTime(iso: string): string {
   });
 }
 
-export function CallFeed({ filters, refreshTick }: { filters: Filters; refreshTick: number }) {
+export function CallFeed({ filters }: { filters: Filters }) {
   const [rows, setRows] = useState<CallRow[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const moreRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    moreRequest.current?.abort();
+    setLoadingMore(false);
     setError(null);
     api
       .calls(filters, PAGE, undefined, controller.signal)
@@ -39,20 +42,30 @@ export function CallFeed({ filters, refreshTick }: { filters: Filters; refreshTi
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
       });
-    return () => controller.abort();
-  }, [filters, refreshTick]);
+    return () => {
+      controller.abort();
+      moreRequest.current?.abort();
+    };
+  }, [filters]);
 
   const loadMore = () => {
     if (!rows || rows.length === 0) return;
+    const last = rows[rows.length - 1];
+    const controller = new AbortController();
+    moreRequest.current = controller;
     setLoadingMore(true);
     api
-      .calls(filters, PAGE, rows[rows.length - 1].started_at)
+      .calls(filters, PAGE, { before: last.started_at, beforeId: last.call_id }, controller.signal)
       .then((data) => {
         setRows((prev) => [...(prev ?? []), ...data]);
         setHasMore(data.length === PAGE);
+        setLoadingMore(false);
       })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoadingMore(false));
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return;
+        setError(e.message);
+        setLoadingMore(false);
+      });
   };
 
   return (

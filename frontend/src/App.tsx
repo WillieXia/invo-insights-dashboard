@@ -141,7 +141,7 @@ export default function App() {
         <OutcomesBySource data={bySource} />
         <VolumeChart data={volume} granularity={granularity} onGranularityChange={setGranularity} />
       </div>
-      {effective && effective.from && effective.to && <CallFeed filters={effective} refreshTick={refreshTick} />}
+      {effective && effective.from && effective.to && <CallFeed filters={effective} />}
     </div>
   );
 }
