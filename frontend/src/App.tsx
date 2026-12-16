@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
+import { CallFeed } from "./components/CallFeed";
 import { FilterBar, resolveFilters } from "./components/FilterBar";
 import { KpiStrip } from "./components/KpiStrip";
+import { OutcomesBySource } from "./components/OutcomesBySource";
+import { VolumeChart } from "./components/VolumeChart";
 import { OUTCOMES, RANGE_KEYS } from "./types";
-import type { FilterOptions, Filters, Outcome, RangeKey, Summary } from "./types";
+import type {
+  FilterOptions,
+  Filters,
+  Granularity,
+  Outcome,
+  RangeKey,
+  SourceOutcomes,
+  Summary,
+  VolumePoint,
+} from "./types";
 
 const REFRESH_MS = 60 * 60 * 1000;
 
@@ -26,7 +38,7 @@ function readFilters(): Filters {
   };
 }
 
-function writeFilters(f: Filters) {
+function writeFilters(f: Filters, granularity: Granularity) {
   const p = new URLSearchParams();
   if (f.range === "custom") {
     if (f.from) p.set("from", f.from);
@@ -36,13 +48,19 @@ function writeFilters(f: Filters) {
   }
   f.sources.forEach((s) => p.append("source", s));
   f.outcomes.forEach((o) => p.append("outcome", o));
+  p.set("view", granularity);
   window.history.replaceState(null, "", `?${p.toString()}`);
 }
 
 export default function App() {
   const [options, setOptions] = useState<FilterOptions | null>(null);
   const [filters, setFilters] = useState<Filters>(readFilters);
+  const [granularity, setGranularity] = useState<Granularity>(
+    new URLSearchParams(window.location.search).get("view") === "hour" ? "hour" : "day",
+  );
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [bySource, setBySource] = useState<SourceOutcomes[] | null>(null);
+  const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,18 +85,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    writeFilters(filters);
-  }, [filters]);
+    writeFilters(filters, granularity);
+  }, [filters, granularity]);
 
   useEffect(() => {
     if (!effective || !effective.from || !effective.to) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    api
-      .summary(effective, controller.signal)
-      .then((s) => {
+    Promise.all([
+      api.summary(effective, controller.signal),
+      api.outcomesBySource(effective, controller.signal),
+      api.volume(effective, granularity, controller.signal),
+    ])
+      .then(([s, b, v]) => {
         setSummary(s);
+        setBySource(b);
+        setVolume(v);
         setLastUpdated(new Date());
         setLoading(false);
       })
@@ -88,7 +111,7 @@ export default function App() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [effective]);
+  }, [effective, granularity]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
 
@@ -114,6 +137,11 @@ export default function App() {
         </p>
       )}
       <KpiStrip summary={summary} />
+      <div className="grid">
+        <OutcomesBySource data={bySource} />
+        <VolumeChart data={volume} granularity={granularity} onGranularityChange={setGranularity} />
+      </div>
+      {effective && effective.from && effective.to && <CallFeed filters={effective} refreshTick={refreshTick} />}
     </div>
   );
 }
