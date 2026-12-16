@@ -34,7 +34,8 @@ def test_pipeline_cannot_create_objects(client, schema):
 
 def test_pipeline_can_log_in_but_is_not_privileged(client):
     assert scalar(
-        "SELECT rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb FROM pg_roles WHERE rolname = 'pipeline_role'"
+        "SELECT rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb "
+        "FROM pg_roles WHERE rolname = 'pipeline_role'"
     )
 
 
@@ -49,5 +50,6 @@ def test_dashboard_cannot_see_raw(client):
 def test_future_public_tables_are_readable_by_the_dashboard(client):
     assert scalar(
         "SELECT EXISTS (SELECT 1 FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace "
-        "WHERE n.nspname = 'public' AND d.defaclobjtype = 'r' AND array_to_string(d.defaclacl, ',') LIKE '%%dashboard_role=r/%%')"
+        "WHERE n.nspname = 'public' AND d.defaclobjtype = 'r' "
+        "AND array_to_string(d.defaclacl, ',') LIKE '%%dashboard_role=r/%%')"
     )
