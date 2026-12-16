@@ -1,29 +1,112 @@
 ﻿# invo-insights-dashboard
 
-Inbound call insights dashboard: call outcomes by marketing source, volume over time, a recent-calls feed, and filters. FastAPI + React on local Postgres.
+Inbound call insights for a marketing manager: which marketing sources bring in the calls that matter, how calls turn out, and how volume moves over time. Postgres 18, FastAPI and React, running locally.
 
-## Layout
-- `sql/` schema (raw and clean tables), load, indexes, dashboard and pipeline logins
-- `scripts/load.ps1` loads `data/*.csv` into Postgres in one transaction
-- `backend/` FastAPI API (`/api/filters`, `/summary`, `/outcomes-by-source`, `/volume`, `/calls`) and pytest suite
-- `frontend/` Vite + React + TypeScript + Recharts dashboard
-- `scripts/gen_pseudo.py` generates two years of clearly flagged pseudo calls before the real data (see Pseudo data)
-- `scripts/gen_fixture.py` generates small synthetic CSVs (no real data) into the git-ignored `fixtures/` for CI
-- `docs/dashboard-wireframes.svg` low-fidelity wireframes
+## What the dashboard shows
+- **Headline numbers:** booked revenue, calls, answer rate, bookings, qualified leads and revenue per call. Each one is compared with the preceding period of the same length
+- **Outcomes by marketing source:** booked, qualified lead, not qualified, missed, voicemail and unknown per campaign, as counts or shares, plus an outcome-mix donut
+- **Call volume over time:** daily for any range, hourly for ranges up to 31 days
+- **Recent calls feed:** time, source, office, outcome, duration and revenue, with "Load more" paging
+- **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source and outcome. The filters are kept in the URL, so a view can be shared
+- **Refresh:** automatic every hour, plus a Refresh button
+- **Pseudo data switch:** adds two years of synthetic history for testing (see Pseudo data). It is off by default
+- **Diagnostics tab:** database status, connection pool, retries and failed requests (see Reliability and diagnostics)
+
+All times are UTC. "Now" is the latest call in the data, not the wall clock, so presets count back from the newest call.
+
+## Architecture
+![Tech stack](docs/tech-stack.svg)
+
+- **Database (Postgres 18):** `raw.*` tables hold the CSVs as text, exactly as received. `calls`, `campaigns` and `locations` hold the cleaned, typed rows the dashboard reads
+- **API (FastAPI, psycopg 3):** read-only endpoints on a connection pool, with SQL built from `psycopg.sql` parts and parameters, never string formatting. Responses are typed with Pydantic, and the frontend's TypeScript types are generated from them
+- **Frontend (Vite, React, TypeScript, Recharts):** one page. In development, `/api` is proxied to the API on port 8000
+
+### Roles
+| Role | Used by | Can do |
+|---|---|---|
+| admin | `scripts/load.ps1` schema step | create and change tables |
+| `pipeline_role` | the load | read, insert, delete and truncate rows; no updates, no new tables, no server files |
+| `dashboard_role` | the API | read the clean tables only; no access to `raw`, every session read-only |
+
+## How data gets in
+`scripts/load.ps1` reads `.env`, applies `sql/01_schema.sql` as the admin, then runs `sql/02_load.sql` as `pipeline_role` in one transaction:
+1. Truncate the raw and clean tables
+2. `\copy` the three CSVs from `data/` into `raw.*` unchanged
+3. Insert into the clean tables, casting types, keeping only the newest version of each call (by `updated_at`), and setting `dq_flag` to `missing_campaign` or `answered_no_outcome`
+
+If any step fails, the whole load rolls back and the previous data stays. `data/` is git-ignored and never committed.
+
+## API
+| Endpoint | Returns |
+|---|---|
+| `GET /api/health` | `200` when the database answers a `SELECT 1`, `503` when it doesn't |
+| `GET /api/diagnostics` | status, database check, pool state, counters and recent events |
+| `GET /api/filters` | sources, outcomes, first and last call, maximum range, where real data starts, whether pseudo data exists |
+| `GET /api/summary` | calls, answered, answer rate, bookings, qualified leads, booking rate, revenue, revenue per call |
+| `GET /api/outcomes-by-source` | outcome counts and revenue per marketing source |
+| `GET /api/volume?granularity=day\|hour` | calls, answered and bookings per bucket; hourly is limited to 31 days |
+| `GET /api/calls?limit=&before=&before_id=` | recent calls, newest first; page with the last row's `started_at` and `call_id` |
+
+Shared filters: `from` and `to` (a date-only `to` includes that whole day), `source` (campaign id, repeatable; `unattributed` for calls with no campaign), `outcome` (repeatable) and `include_pseudo`. Ranges are limited to 1,096 days. Bad input returns `400` or `422` and never reaches SQL.
 
 ## Setup
-1. Copy `.env.example` to `.env` and set `PGPASSWORD` (admin, used only for schema setup). Set a password for `pipeline_role` with `ALTER ROLE pipeline_role PASSWORD '...'`, put it in `PIPELINE_PASSWORD`, then run `scripts/load.ps1`. The script applies the schema as the admin and loads the CSVs as `pipeline_role`, which can read and replace rows but cannot update rows, create or drop tables, or write server files.
-2. Run `sql/03_indexes.sql`, `sql/04_dashboard_login.sql`, and `sql/05_filter_indexes.sql`, set a password for `dashboard_role`, and put `DATABASE_URL=postgresql://dashboard_role:<password>@localhost:5432/invo_insights` in `backend/.env`.
-3. Backend: `python -m venv backend/.venv`, install `backend/requirements.txt`, then `uvicorn app.main:app --port 8000` from `backend/`.
-4. Frontend: `npm install` then `npm run dev` from `frontend/`, and open http://localhost:5173.
+1. Copy `.env.example` to `.env` and set `PGPASSWORD` (admin, used only for schema setup). Set a password for `pipeline_role` with `ALTER ROLE pipeline_role PASSWORD '...'` as the admin, put it in `PIPELINE_PASSWORD`, put the CSVs in `data/`, then run `scripts/load.ps1`
+2. As the admin, run `sql/03_indexes.sql`, `sql/04_dashboard_login.sql` and `sql/05_filter_indexes.sql`. Set a password for `dashboard_role`, then copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`
+3. Backend: `python -m venv backend/.venv`, install `backend/requirements.txt`, then run `uvicorn app.main:app --port 8000` from `backend/`
+4. Frontend: run `npm install` and then `npm run dev` from `frontend/`, and open http://localhost:5173
+
+`psql` must be on `PATH` for the load script. The pool size and timeout come from `DB_POOL_MIN`, `DB_POOL_MAX` and `DB_POOL_TIMEOUT` in `backend/.env`.
 
 ## Pseudo data
-To test with two years of history, run `scripts/load.ps1 -Pseudo` (real load plus pseudo) or `scripts/load.ps1 -PseudoOnly` (only regenerate and reload the pseudo rows). `scripts/gen_pseudo.py` reads `data/*.csv`, learns the real mix of sources, offices, outcomes, hours, durations and revenue, and writes 730 days of calls before the first real call into the git-ignored `pseudo/`. It reuses the real campaign and office ids, adds pseudo-only sources and offices that phase out before the real data starts, ramps volume up toward the real level, and injects dated anomalies (outage, paused ads, tracking misconfiguration, pricing change, promo and storm surges, staffing shortage, holidays). Output is deterministic for a given seed.
+Run `scripts/load.ps1 -Pseudo` (real load plus pseudo) or `scripts/load.ps1 -PseudoOnly` (regenerate and reload only the pseudo rows) to test with two years of history.
 
-Pseudo rows live in the same tables with `is_pseudo = true` on `calls`, `campaigns` and `locations`. Every endpoint excludes them unless `include_pseudo=true`, and the dashboard shows an "Include pseudo data" switch (off by default, kept in the URL as `pseudo=1`), a banner, a "Real data starts" marker on the volume chart, and a Pseudo tag in the call feed. A real reload (`scripts/load.ps1` without a pseudo flag) truncates everything, pseudo included.
+`scripts/gen_pseudo.py` reads `data/*.csv` and learns the real mix of sources, offices, outcomes, hours, durations and revenue. It then writes 730 days of calls before the first real call into the git-ignored `pseudo/`:
+- It reuses the real campaign and office ids
+- It adds pseudo-only sources and offices that phase out before the real data starts
+- It ramps volume up toward the real level
+- It adds dated anomalies: an outage, paused ads, a tracking misconfiguration, a pricing change, promo and storm surges, a staffing shortage and holidays
+
+The output is the same every run for a given seed.
+
+Pseudo rows sit in the same tables with `is_pseudo = true` on `calls`, `campaigns` and `locations`. Every endpoint leaves them out unless `include_pseudo=true`. When the switch is on, the dashboard shows:
+- a banner
+- a "Real data starts" line on the volume chart
+- a Pseudo tag in the call feed
+
+A real reload (`scripts/load.ps1` without a pseudo flag) truncates everything, pseudo rows included.
+
+## Reliability and diagnostics
+- **Retry:** if the API can't get a database connection, it waits half a second and tries once more. Each retry is recorded as a warning
+- **Clear errors:** if the retry also fails, the API checks the database directly. It returns `503 database is busy` when the database answers but the pool is full, or `503 database is unavailable` when it can't connect. A connection lost mid-query also returns `503 unavailable`. Each case is logged with the pool's load
+- **Diagnostics tab:**
+  - shows the result of `/api/diagnostics`: ok, degraded (any problem in the last 15 minutes) or down
+  - shows database latency, pool usage, counters, and the last 200 events with time, path and message
+  - lists failed requests seen by this browser
+  - Events are kept in the API's memory and reset when it restarts
 
 ## Tests
-`python -m pytest` from `backend/` (needs the database loaded). Tests compute their expected values from the database, so they pass on the real data or the fixture. Frontend: `npm run build` and `npm test` from `frontend/`.
+- Backend: `python -m pytest` from `backend/`, with the database loaded. Tests compute their expected values from the database, so they pass on the real data, the CI fixture and pseudo data
+- Frontend: `npm run build` and `npm test` from `frontend/`
+- `scripts/ci/`: run `python -m unittest` there to test the repo checks, the risk script and the pseudo generator
 
 ## CI
-Every pull request runs `.github/workflows/ci.yml`: repo hygiene (no data, secrets, or code comments; gitleaks), database and API tests on Postgres 18 with the generated fixture, backend lint, format, types and audit (ruff, pyright, pip-audit), and frontend lint, build, tests and audit (biome, tsc, vite, npm audit). `All checks passed` is the single required status. CodeQL and Dependabot run alongside, and `.github/workflows/pr-risk.yml` adds a Claude risk rating (Low, Medium, High) to each PR description, blocking High until a human adds `risk-accepted`.
+Every pull request runs `.github/workflows/ci.yml`:
+- **Repo hygiene:** no data, secrets or code comments; gitleaks
+- **Database and API tests:** on Postgres 18, with the generated fixture plus pseudo data, each loaded twice
+- **Backend:** ruff, pyright and pip-audit
+- **Frontend:** biome, tsc, vite build, tests and npm audit
+
+`All checks passed` and `Risk gate` must both pass before a merge into `main`.
+
+CodeQL and Dependabot run alongside. `.github/workflows/pr-risk.yml` adds a Claude risk rating (Low, Medium or High) to each PR description. A High rating blocks the merge until a person adds the `risk-accepted` label.
+
+## Docs
+- `docs/tech-stack.svg`: the stack and data flow
+- `docs/design-concepts/`: the dashboard design concepts
+- `docs/diagrams/`: one component diagram per pull request
+
+## Layout
+- `sql/`: schema, load, pseudo load, indexes, logins
+- `scripts/`: `load.ps1`, `gen_pseudo.py`, `gen_fixture.py`, and the CI scripts in `ci/`
+- `backend/`: FastAPI app (`app/`), pytest suite (`tests/`), TypeScript type generator (`scripts/`)
+- `frontend/`: the React dashboard (`src/`) and its tests (`tests/`)
