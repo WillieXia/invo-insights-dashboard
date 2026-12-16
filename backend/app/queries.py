@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from psycopg import sql
 
 from .db import cursor, one
@@ -97,6 +99,70 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
         base=BASE,
         where=where,
     )
+    with cursor() as cur:
+        cur.execute(query, params)
+        return cur.fetchall()
+
+
+def get_volume(f: Filters, granularity: str) -> list[dict]:
+    where, params = _where(f)
+    step = "1 hour" if granularity == "hour" else "1 day"
+    params.update({"gran": granularity, "step": step})
+    query = sql.SQL(
+        """
+        WITH f AS (
+            SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
+                   c.answered AS answered,
+                   {outcome} AS outcome
+            {base} WHERE {where}
+        ),
+        b AS (
+            SELECT generate_series(
+                date_trunc(%(gran)s, %(start)s::timestamptz),
+                date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
+                %(step)s::interval
+            ) AS bucket
+        )
+        SELECT b.bucket,
+               count(f.bucket) AS calls,
+               count(*) FILTER (WHERE f.answered) AS answered,
+               count(*) FILTER (WHERE f.outcome = 'booked') AS booked
+        FROM b LEFT JOIN f ON f.bucket = b.bucket
+        GROUP BY b.bucket
+        ORDER BY b.bucket
+        """
+    ).format(outcome=OUTCOME_EXPR, base=BASE, where=where)
+    with cursor() as cur:
+        cur.execute(query, params)
+        return cur.fetchall()
+
+
+def get_recent_calls(f: Filters, limit: int, before: datetime | None, before_id: str | None = None) -> list[dict]:
+    where, params = _where(f)
+    if before is not None and before_id is not None:
+        where = sql.SQL("{} AND (c.started_at, c.call_id) < (%(before)s, %(before_id)s)").format(where)
+        params.update({"before": before, "before_id": before_id})
+    elif before is not None:
+        where = sql.SQL("{} AND c.started_at < %(before)s").format(where)
+        params["before"] = before
+    params["limit"] = limit
+    query = sql.SQL(
+        """
+        SELECT c.call_id,
+               c.started_at,
+               c.duration_seconds,
+               {source} AS source,
+               c.marketing_channel AS channel,
+               l.name AS office,
+               {outcome} AS outcome,
+               c.answered,
+               c.revenue_usd::float8 AS revenue,
+               c.agent_id
+        {base} WHERE {where}
+        ORDER BY c.started_at DESC, c.call_id DESC
+        LIMIT %(limit)s
+        """
+    ).format(source=SOURCE_EXPR, outcome=OUTCOME_EXPR, base=BASE, where=where)
     with cursor() as cur:
         cur.execute(query, params)
         return cur.fetchall()
