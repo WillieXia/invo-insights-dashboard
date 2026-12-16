@@ -1,4 +1,7 @@
-from fastapi import Depends, FastAPI
+from datetime import datetime
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import queries
@@ -32,3 +35,20 @@ def summary(f: Filters = Depends(get_filters)) -> dict:
 @app.get("/api/outcomes-by-source")
 def outcomes_by_source(f: Filters = Depends(get_filters)) -> list[dict]:
     return queries.get_outcomes_by_source(f)
+
+
+@app.get("/api/volume")
+def volume(
+    granularity: Literal["hour", "day"] = "day",
+    f: Filters = Depends(get_filters),
+) -> list[dict]:
+    return queries.get_volume(f, granularity)
+
+
+@app.get("/api/calls")
+def calls(
+    limit: int = Query(50, ge=1, le=200),
+    before: datetime | None = None,
+    f: Filters = Depends(get_filters),
+) -> list[dict]:
+    return queries.get_recent_calls(f, limit, before)
