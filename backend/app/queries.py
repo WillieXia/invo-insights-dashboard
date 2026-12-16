@@ -1,27 +1,35 @@
 from datetime import datetime
 
+from psycopg import sql
+
 from .db import cursor
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, Filters
 
-OUTCOME_EXPR = "COALESCE(c.outcome, CASE WHEN c.answered THEN 'unknown' ELSE 'missed' END)"
-SOURCE_EXPR = f"COALESCE(cm.name, '{UNATTRIBUTED}')"
-BASE = (
+OUTCOME_EXPR = sql.SQL("COALESCE(c.outcome, CASE WHEN c.answered THEN 'unknown' ELSE 'missed' END)")
+SOURCE_EXPR = sql.SQL("COALESCE(cm.name, {})").format(sql.Literal(UNATTRIBUTED))
+BASE = sql.SQL(
     "FROM calls c "
     "LEFT JOIN campaigns cm ON cm.campaign_id = c.campaign_id "
     "LEFT JOIN locations l ON l.location_id = c.location_id"
 )
 
 
-def _where(f: Filters) -> tuple[str, dict]:
-    clauses = ["c.started_at >= %(start)s", "c.started_at < %(end)s"]
+def _where(f: Filters) -> tuple[sql.Composable, dict]:
+    clauses: list[sql.Composable] = [sql.SQL("c.started_at >= %(start)s"), sql.SQL("c.started_at < %(end)s")]
     params: dict = {"start": f.start, "end": f.end}
     if f.sources:
-        clauses.append(f"{SOURCE_EXPR} = ANY(%(sources)s)")
+        clauses.append(sql.SQL("{} = ANY(%(sources)s)").format(SOURCE_EXPR))
         params["sources"] = list(f.sources)
     if f.outcomes:
-        clauses.append(f"{OUTCOME_EXPR} = ANY(%(outcomes)s)")
+        clauses.append(sql.SQL("{} = ANY(%(outcomes)s)").format(OUTCOME_EXPR))
         params["outcomes"] = list(f.outcomes)
-    return " AND ".join(clauses), params
+    return sql.SQL(" AND ").join(clauses), params
+
+
+def _outcome_count(outcome: str) -> sql.Composable:
+    return sql.SQL("count(*) FILTER (WHERE {} = {}) AS {}").format(
+        OUTCOME_EXPR, sql.Literal(outcome), sql.Identifier(outcome)
+    )
 
 
 def _rate(part: int, whole: int) -> float:
@@ -30,7 +38,7 @@ def _rate(part: int, whole: int) -> float:
 
 def get_filter_options() -> dict:
     with cursor() as cur:
-        cur.execute(f"SELECT DISTINCT {SOURCE_EXPR} AS source {BASE} ORDER BY 1")
+        cur.execute(sql.SQL("SELECT DISTINCT {} AS source {} ORDER BY 1").format(SOURCE_EXPR, BASE))
         sources = [r["source"] for r in cur.fetchall()]
         cur.execute("SELECT min(started_at) AS min_date, max(started_at) AS max_date FROM calls")
         bounds = cur.fetchone()
@@ -45,16 +53,18 @@ def get_filter_options() -> dict:
 
 def get_summary(f: Filters) -> dict:
     where, params = _where(f)
-    sql = f"""
+    query = sql.SQL(
+        """
         SELECT count(*) AS calls,
                count(*) FILTER (WHERE c.answered) AS answered,
-               count(*) FILTER (WHERE {OUTCOME_EXPR} = 'booked') AS booked,
-               count(*) FILTER (WHERE {OUTCOME_EXPR} = 'qualified_lead') AS qualified_leads,
+               {booked},
+               count(*) FILTER (WHERE {outcome} = 'qualified_lead') AS qualified_leads,
                COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
-        {BASE} WHERE {where}
-    """
+        {base} WHERE {where}
+        """
+    ).format(booked=_outcome_count("booked"), outcome=OUTCOME_EXPR, base=BASE, where=where)
     with cursor() as cur:
-        cur.execute(sql, params)
+        cur.execute(query, params)
         r = cur.fetchone()
     return {
         "calls": r["calls"],
@@ -72,22 +82,26 @@ def get_summary(f: Filters) -> dict:
 
 def get_outcomes_by_source(f: Filters) -> list[dict]:
     where, params = _where(f)
-    counts = ", ".join(
-        f"count(*) FILTER (WHERE {OUTCOME_EXPR} = '{o}') AS {o}" for o in OUTCOMES
-    )
-    sql = f"""
-        SELECT {SOURCE_EXPR} AS source,
+    query = sql.SQL(
+        """
+        SELECT {source} AS source,
                COALESCE(max(cm.channel), 'unattributed') AS channel,
                count(*) AS total,
                count(*) FILTER (WHERE c.answered) AS answered,
                {counts},
                COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
-        {BASE} WHERE {where}
+        {base} WHERE {where}
         GROUP BY 1
         ORDER BY total DESC, source
-    """
+        """
+    ).format(
+        source=SOURCE_EXPR,
+        counts=sql.SQL(", ").join(_outcome_count(o) for o in OUTCOMES),
+        base=BASE,
+        where=where,
+    )
     with cursor() as cur:
-        cur.execute(sql, params)
+        cur.execute(query, params)
         return cur.fetchall()
 
 
@@ -95,12 +109,13 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
     where, params = _where(f)
     step = "1 hour" if granularity == "hour" else "1 day"
     params.update({"gran": granularity, "step": step})
-    sql = f"""
+    query = sql.SQL(
+        """
         WITH f AS (
             SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
                    c.answered AS answered,
-                   {OUTCOME_EXPR} AS outcome
-            {BASE} WHERE {where}
+                   {outcome} AS outcome
+            {base} WHERE {where}
         ),
         b AS (
             SELECT generate_series(
@@ -116,9 +131,10 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
         FROM b LEFT JOIN f ON f.bucket = b.bucket
         GROUP BY b.bucket
         ORDER BY b.bucket
-    """
+        """
+    ).format(outcome=OUTCOME_EXPR, base=BASE, where=where)
     with cursor() as cur:
-        cur.execute(sql, params)
+        cur.execute(query, params)
         return cur.fetchall()
 
 
@@ -127,27 +143,29 @@ def get_recent_calls(
 ) -> list[dict]:
     where, params = _where(f)
     if before is not None and before_id is not None:
-        where += " AND (c.started_at, c.call_id) < (%(before)s, %(before_id)s)"
+        where = sql.SQL("{} AND (c.started_at, c.call_id) < (%(before)s, %(before_id)s)").format(where)
         params.update({"before": before, "before_id": before_id})
     elif before is not None:
-        where += " AND c.started_at < %(before)s"
+        where = sql.SQL("{} AND c.started_at < %(before)s").format(where)
         params["before"] = before
     params["limit"] = limit
-    sql = f"""
+    query = sql.SQL(
+        """
         SELECT c.call_id,
                c.started_at,
                c.duration_seconds,
-               {SOURCE_EXPR} AS source,
+               {source} AS source,
                c.marketing_channel AS channel,
                l.name AS office,
-               {OUTCOME_EXPR} AS outcome,
+               {outcome} AS outcome,
                c.answered,
                c.revenue_usd::float8 AS revenue,
                c.agent_id
-        {BASE} WHERE {where}
+        {base} WHERE {where}
         ORDER BY c.started_at DESC, c.call_id DESC
         LIMIT %(limit)s
-    """
+        """
+    ).format(source=SOURCE_EXPR, outcome=OUTCOME_EXPR, base=BASE, where=where)
     with cursor() as cur:
-        cur.execute(sql, params)
+        cur.execute(query, params)
         return cur.fetchall()
