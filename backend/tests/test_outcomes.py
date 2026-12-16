@@ -3,6 +3,24 @@ import pytest
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 
 
+@pytest.mark.parametrize("case", ["full", "default", "booked", "campaign_and_unattributed"])
+def test_outcomes_rows_add_up_to_the_summary(client, truth, case):
+    full = truth["full"]
+    params = {
+        "full": full,
+        "default": {},
+        "booked": {**full, "outcome": "booked"},
+        "campaign_and_unattributed": {**full, "source": [truth["campaign"]["name"], "Unattributed"]},
+    }[case]
+    rows = client.get("/api/outcomes-by-source", params=params).json()
+    summary = client.get("/api/summary", params=params).json()
+    assert sum(r["total"] for r in rows) == summary["calls"]
+    assert sum(r["answered"] for r in rows) == summary["answered"]
+    assert sum(r["booked"] for r in rows) == summary["booked"]
+    assert sum(r["qualified_lead"] for r in rows) == summary["qualified_leads"]
+    assert round(sum(r["revenue"] for r in rows), 2) == round(summary["revenue"], 2)
+
+
 def test_summary_full_range(client, truth):
     body = client.get("/api/summary", params=truth["full"]).json()
     assert body["calls"] == truth["calls"]

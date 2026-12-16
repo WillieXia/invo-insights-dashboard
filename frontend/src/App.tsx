@@ -5,16 +5,17 @@ import { FilterBar, resolveFilters } from "./components/FilterBar";
 import { KpiStrip } from "./components/KpiStrip";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
+import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
 import { OUTCOMES, RANGE_KEYS } from "./types";
 import type {
   FilterOptions,
   Filters,
   Granularity,
+  KpiSummary,
   Outcome,
   RangeKey,
   SourceOutcomes,
-  Summary,
   VolumePoint,
 } from "./types";
 
@@ -60,7 +61,7 @@ export default function App() {
   const [granularity, setGranularity] = useState<Granularity>(
     new URLSearchParams(window.location.search).get("view") === "hour" ? "hour" : "day",
   );
-  const [summary, setSummary] = useState<Summary | null>(null);
+  const [summary, setSummary] = useState<KpiSummary | null>(null);
   const [bySource, setBySource] = useState<SourceOutcomes[] | null>(null);
   const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -96,9 +97,10 @@ export default function App() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    Promise.all([api.summary(requested, controller.signal), api.outcomesBySource(requested, controller.signal)])
-      .then(([s, b]) => {
-        setSummary(s);
+    api
+      .outcomesBySource(requested, controller.signal)
+      .then((b) => {
+        setSummary(summarize(b));
         setBySource(b);
         setLastUpdated(new Date());
         setLoading(false);
