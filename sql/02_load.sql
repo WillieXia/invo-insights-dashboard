@@ -1,6 +1,6 @@
 BEGIN;
 
-TRUNCATE raw.calls, raw.campaigns, raw.locations RESTART IDENTITY;
+TRUNCATE raw.calls, raw.campaigns, raw.locations;
 TRUNCATE calls, campaigns, locations;
 
 \copy raw.locations (location_id, name, timezone) FROM 'data/locations.csv' WITH (FORMAT csv, HEADER true)
