@@ -1,0 +1,56 @@
+import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { Granularity, VolumePoint } from "../types";
+
+interface Props {
+  data: VolumePoint[] | null;
+  granularity: Granularity;
+  onGranularityChange: (g: Granularity) => void;
+}
+
+function formatBucket(iso: string, granularity: Granularity): string {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  if (granularity === "day") return day;
+  const hour = d.toLocaleTimeString("en-US", { hour: "numeric", timeZone: "UTC" });
+  return `${day} ${hour}`;
+}
+
+export function VolumeChart({ data, granularity, onGranularityChange }: Props) {
+  return (
+    <section className="card" aria-label="Call volume over time">
+      <header className="card-header">
+        <h2>Call volume over time (UTC)</h2>
+        <div className="segmented" role="group" aria-label="Granularity">
+          <button type="button" aria-pressed={granularity === "hour"} onClick={() => onGranularityChange("hour")}>
+            Hourly
+          </button>
+          <button type="button" aria-pressed={granularity === "day"} onClick={() => onGranularityChange("day")}>
+            Daily
+          </button>
+        </div>
+      </header>
+      {data === null ? (
+        <div className="skeleton chart-skeleton" />
+      ) : data.length === 0 ? (
+        <p className="empty">No calls in this range.</p>
+      ) : (
+        <ResponsiveContainer width="100%" height={280}>
+          <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+            <CartesianGrid vertical={false} stroke="#e5e7eb" />
+            <XAxis
+              dataKey="bucket"
+              tickFormatter={(v: string) => formatBucket(v, granularity)}
+              minTickGap={granularity === "hour" ? 60 : 24}
+              tick={{ fontSize: 12 }}
+            />
+            <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+            <Tooltip labelFormatter={(v) => formatBucket(String(v), granularity)} />
+            <Legend />
+            <Bar dataKey="calls" name="Calls" fill="#9db7d5" isAnimationActive={false} />
+            <Line dataKey="booked" name="Booked" stroke="#2e8b57" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      )}
+    </section>
+  );
+}

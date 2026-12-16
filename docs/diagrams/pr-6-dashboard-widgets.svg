@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 578" width="1100" height="578" font-family="Arial, Helvetica, sans-serif"><title>PR 6: Dashboard widgets</title><desc>Component structure and interactions for pull request 6.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><rect width="1100" height="578" fill="#ffffff"/><text x="30" y="40" font-size="22" font-weight="bold" fill="#1f2933" text-anchor="start">PR 6: Dashboard widgets</text>
+<text x="30" y="62" font-size="13" font-weight="normal" fill="#6b7280" text-anchor="start">Component: frontend/ (charts and call feed)</text>
+<rect x="15" y="86" width="140" height="52" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="85" y="107" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">PR 1</text>
+<text x="85" y="122" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="middle">DB indexes</text>
+<text x="85" y="134" font-size="10" font-weight="normal" fill="#6b7280" text-anchor="middle">and login</text>
+<line x1="156" y1="112" x2="169" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="170" y="86" width="140" height="52" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="240" y="107" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">PR 2</text>
+<text x="240" y="122" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="middle">API</text>
+<text x="240" y="134" font-size="10" font-weight="normal" fill="#6b7280" text-anchor="middle">foundation</text>
+<line x1="311" y1="112" x2="324" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="325" y="86" width="140" height="52" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="395" y="107" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">PR 3</text>
+<text x="395" y="122" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="middle">Outcomes</text>
+<text x="395" y="134" font-size="10" font-weight="normal" fill="#6b7280" text-anchor="middle">API</text>
+<line x1="466" y1="112" x2="479" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="480" y="86" width="140" height="52" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="550" y="107" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">PR 4</text>
+<text x="550" y="122" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="middle">Time series</text>
+<text x="550" y="134" font-size="10" font-weight="normal" fill="#6b7280" text-anchor="middle">and feed API</text>
+<line x1="621" y1="112" x2="634" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="635" y="86" width="140" height="52" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="705" y="107" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">PR 5</text>
+<text x="705" y="122" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="middle">Frontend</text>
+<text x="705" y="134" font-size="10" font-weight="normal" fill="#6b7280" text-anchor="middle">foundation</text>
+<line x1="776" y1="112" x2="789" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="790" y="86" width="140" height="52" rx="8" fill="#2f6fb0" stroke="#2f6fb0" stroke-width="2"/>
+<text x="860" y="107" font-size="12" font-weight="bold" fill="#ffffff" text-anchor="middle">PR 6</text>
+<text x="860" y="122" font-size="11" font-weight="normal" fill="#ffffff" text-anchor="middle">Dashboard</text>
+<text x="860" y="134" font-size="10" font-weight="normal" fill="#ffffff" text-anchor="middle">widgets</text>
+<line x1="931" y1="112" x2="944" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="945" y="86" width="140" height="52" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="1015" y="107" font-size="12" font-weight="bold" fill="#9aa0a6" text-anchor="middle">PR 7</text>
+<text x="1015" y="122" font-size="11" font-weight="normal" fill="#9aa0a6" text-anchor="middle">Docs</text>
+<text x="1015" y="134" font-size="10" font-weight="normal" fill="#9aa0a6" text-anchor="middle">and diagrams</text>
+<text x="15" y="160" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="start">gray: earlier PRs in the stack   |   blue: this PR   |   dashed: later PRs</text>
+<rect x="340" y="190" width="420" height="332" rx="10" fill="#f3f7fc" stroke="#2f6fb0" stroke-width="2"/>
+<text x="550" y="214" font-size="13" font-weight="bold" fill="#2f6fb0" text-anchor="middle">This PR</text>
+<rect x="358" y="230" width="384" height="62" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="250.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">OutcomesBySource</text>
+<text x="372" y="268.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">stacked bars per marketing source</text>
+<text x="372" y="284.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">counts or share toggle</text>
+<rect x="358" y="304" width="384" height="62" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="324.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">VolumeChart</text>
+<text x="372" y="342.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">calls bars and booked line</text>
+<text x="372" y="358.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">hourly or daily toggle (UTC)</text>
+<rect x="358" y="378" width="384" height="62" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="398.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">CallFeed</text>
+<text x="372" y="416.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">recent calls with outcome badge</text>
+<text x="372" y="432.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">load more with a time cursor</text>
+<rect x="358" y="452" width="384" height="46" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="472.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">App.tsx</text>
+<text x="372" y="490.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">wires every widget to the shared filters</text>
+<text x="150" y="182" font-size="11" font-weight="bold" fill="#6b7280" text-anchor="middle">Depends on</text>
+<text x="950" y="182" font-size="11" font-weight="bold" fill="#6b7280" text-anchor="middle">Used by</text>
+<rect x="30" y="301" width="240" height="43" rx="8" fill="#fafafa" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="42" y="320.0" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">api.ts and FilterBar (PR 5)</text>
+<text x="42" y="337.0" font-size="11" font-weight="normal" fill="#4b5563" text-anchor="start">typed client, shared filter state</text>
+<line x1="272" y1="322" x2="338" y2="322" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="368" width="240" height="43" rx="8" fill="#fafafa" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="42" y="387.0" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">FastAPI endpoints (PR 3, 4)</text>
+<text x="42" y="404.0" font-size="11" font-weight="normal" fill="#4b5563" text-anchor="start">outcomes, volume, calls</text>
+<line x1="272" y1="390" x2="338" y2="390" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="830" y="334" width="240" height="43" rx="8" fill="#fafafa" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="842" y="353.5" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">Marketing manager (browser)</text>
+<text x="842" y="370.5" font-size="11" font-weight="normal" fill="#4b5563" text-anchor="start">outcomes by source, trends, live feed</text>
+<line x1="762" y1="356" x2="828" y2="356" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="30" y="554" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">Base: PR 5 branch. Completes the dashboard. Visual browser check still recommended.</text></svg>

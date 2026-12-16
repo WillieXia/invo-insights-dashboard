@@ -44,9 +44,17 @@ export const api = {
     getJson<SourceOutcomes[]>(`/api/outcomes-by-source?${toParams(f)}`, signal),
   volume: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<VolumePoint[]>(`/api/volume?${toParams(f, { granularity })}`, signal),
-  calls: (f: Filters, limit: number, before?: string, signal?: AbortSignal) =>
+  calls: (f: Filters, limit: number, cursor?: CallCursor, signal?: AbortSignal) =>
     getJson<CallRow[]>(
-      `/api/calls?${toParams(f, { limit: String(limit), ...(before ? { before } : {}) })}`,
+      `/api/calls?${toParams(f, {
+        limit: String(limit),
+        ...(cursor ? { before: cursor.before, before_id: cursor.beforeId } : {}),
+      })}`,
       signal,
     ),
 };
+
+export interface CallCursor {
+  before: string;
+  beforeId: string;
+}
