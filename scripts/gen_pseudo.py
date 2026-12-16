@@ -1,0 +1,571 @@
+import argparse
+import csv
+import hashlib
+import math
+import random
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SEED = 11
+PSEUDO_DAYS = 730
+GROWTH_START = 0.6
+NOISE_SIGMA = 0.08
+CALLER_POOL = 25_000
+PRICE_DRIFT_PER_YEAR = 0.04
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
+MONTH_FACTOR = {
+    1: 1.05,
+    2: 0.98,
+    3: 0.97,
+    4: 0.99,
+    5: 1.01,
+    6: 1.04,
+    7: 1.08,
+    8: 1.06,
+    9: 0.99,
+    10: 0.97,
+    11: 0.95,
+    12: 0.91,
+}
+ANSWERED_OUTCOMES = ("booked", "qualified_lead", "not_qualified", "")
+
+CALL_FIELDS = [
+    "call_id",
+    "started_at",
+    "ended_at",
+    "duration_seconds",
+    "caller_number_hash",
+    "tracking_number",
+    "campaign_id",
+    "marketing_channel",
+    "location_id",
+    "answered",
+    "outcome",
+    "revenue_usd",
+    "agent_id",
+    "updated_at",
+    "dq_flag",
+    "is_pseudo",
+]
+CAMPAIGN_FIELDS = ["campaign_id", "name", "channel", "daily_budget_usd", "is_pseudo"]
+LOCATION_FIELDS = ["location_id", "name", "timezone", "is_pseudo"]
+
+
+@dataclass(frozen=True)
+class Lifecycle:
+    start: date | None = None
+    end: date | None = None
+    ramp_days: int = 0
+    wind_down_days: int = 0
+    windows: tuple[tuple[date, date], ...] = ()
+
+    def level(self, day: date) -> float:
+        if self.windows and not any(a <= day <= b for a, b in self.windows):
+            return 0.0
+        if (self.start and day < self.start) or (self.end and day > self.end):
+            return 0.0
+        level = 1.0
+        if self.start and self.ramp_days:
+            level = min(level, ((day - self.start).days + 1) / self.ramp_days)
+        if self.end and self.wind_down_days:
+            level = min(level, ((self.end - day).days + 1) / self.wind_down_days)
+        return max(0.0, level)
+
+
+@dataclass(frozen=True)
+class Anomaly:
+    name: str
+    start: date
+    end: date
+    channels: frozenset[str] = frozenset()
+    campaigns: frozenset[str] = frozenset()
+    volume: float = 1.0
+    answer: float = 1.0
+    revenue: float = 1.0
+    unattributed: float = 0.0
+    quiet_hours: tuple[int, int] | None = None
+
+    def applies(self, channel: str, campaign_id: str | None, day: date) -> bool:
+        if not self.start <= day <= self.end:
+            return False
+        if not self.channels and not self.campaigns:
+            return True
+        return channel in self.channels or campaign_id in self.campaigns
+
+
+HOLIDAYS = [
+    date(2024, 9, 2),
+    date(2024, 11, 28),
+    date(2024, 12, 25),
+    date(2025, 1, 1),
+    date(2025, 5, 26),
+    date(2025, 7, 4),
+    date(2025, 9, 1),
+    date(2025, 11, 27),
+    date(2025, 12, 25),
+    date(2026, 1, 1),
+    date(2026, 5, 25),
+    date(2026, 7, 4),
+]
+
+ANOMALIES = [
+    Anomaly("Phone system outage (14:00-22:00 UTC)", date(2025, 2, 11), date(2025, 2, 11), quiet_hours=(14, 22)),
+    Anomaly(
+        "Paid ads paused",
+        date(2025, 4, 1),
+        date(2025, 4, 30),
+        channels=frozenset({"paid_search", "display"}),
+        volume=0.35,
+    ),
+    Anomaly("Tracking misconfiguration", date(2025, 6, 10), date(2025, 6, 17), unattributed=0.35),
+    Anomaly("Pricing change", date(2025, 9, 1), date(2025, 9, 30), revenue=0.75),
+    Anomaly(
+        "Black Friday social promo",
+        date(2025, 11, 28),
+        date(2025, 11, 30),
+        campaigns=frozenset({"cmp_04", "cmp_05"}),
+        volume=3.5,
+    ),
+    Anomaly("Holiday staffing shortage", date(2025, 12, 15), date(2026, 1, 5), answer=0.72),
+    Anomaly("Winter storm surge", date(2026, 1, 24), date(2026, 1, 26), volume=1.3, answer=0.8),
+    Anomaly(
+        "Emergency search surge", date(2026, 1, 24), date(2026, 1, 26), campaigns=frozenset({"cmp_03"}), volume=3.0
+    ),
+    Anomaly("Display tracking lost", date(2026, 3, 3), date(2026, 3, 9), channels=frozenset({"display"}), volume=0.0),
+    Anomaly("Viral social post", date(2026, 5, 18), date(2026, 5, 18), channels=frozenset({"social"}), volume=6.0),
+] + [Anomaly("Holiday", day, day, volume=0.45) for day in HOLIDAYS]
+
+PSEUDO_CAMPAIGNS = [
+    {
+        "campaign_id": "pseudo_cmp_01",
+        "name": "Print - Local Mailer",
+        "channel": "print",
+        "budget": "120.00",
+        "tracking": "+1-555-0201",
+        "share": 0.048,
+        "answer": 0.97,
+        "booking": 0.85,
+        "lifecycle": Lifecycle(end=date(2026, 3, 31), wind_down_days=60),
+    },
+    {
+        "campaign_id": "pseudo_cmp_02",
+        "name": "Radio - Morning Drive",
+        "channel": "radio",
+        "budget": "300.00",
+        "tracking": "+1-555-0202",
+        "share": 0.06,
+        "answer": 0.95,
+        "booking": 0.7,
+        "lifecycle": Lifecycle(end=date(2026, 6, 15), wind_down_days=45),
+    },
+    {
+        "campaign_id": "pseudo_cmp_03",
+        "name": "Search - Legacy Brand Terms",
+        "channel": "paid_search",
+        "budget": "150.00",
+        "tracking": "+1-555-0203",
+        "share": 0.06,
+        "answer": 1.0,
+        "booking": 1.0,
+        "lifecycle": Lifecycle(end=date(2025, 9, 30), wind_down_days=30),
+    },
+    {
+        "campaign_id": "pseudo_cmp_04",
+        "name": "Social - Spring Contest",
+        "channel": "social",
+        "budget": "90.00",
+        "tracking": "+1-555-0204",
+        "share": 0.072,
+        "answer": 1.02,
+        "booking": 0.6,
+        "lifecycle": Lifecycle(windows=((date(2025, 3, 1), date(2025, 5, 15)), (date(2026, 3, 1), date(2026, 5, 15)))),
+    },
+]
+
+PSEUDO_LOCATIONS = [
+    {
+        "location_id": "pseudo_loc_01",
+        "name": "Downtown Annex Office",
+        "timezone": "America/New_York",
+        "weight": 0.07,
+        "agents": ["agt_p01", "agt_p02", "agt_p03", "agt_p04"],
+        "lifecycle": Lifecycle(end=date(2026, 2, 28), wind_down_days=30),
+    },
+    {
+        "location_id": "pseudo_loc_02",
+        "name": "Harbor Seasonal Office",
+        "timezone": "America/New_York",
+        "weight": 0.05,
+        "agents": ["agt_p05", "agt_p06", "agt_p07", "agt_p08"],
+        "lifecycle": Lifecycle(windows=((date(2025, 5, 1), date(2025, 9, 30)),)),
+    },
+]
+
+CAMPAIGN_LAUNCHES = {
+    "cmp_07": Lifecycle(start=date(2025, 3, 10), ramp_days=45),
+    "cmp_11": Lifecycle(start=date(2025, 1, 15), ramp_days=45),
+    "cmp_12": Lifecycle(start=date(2025, 6, 1), ramp_days=60),
+}
+LOCATION_LAUNCHES = {"loc_08": Lifecycle(start=date(2025, 3, 1), ramp_days=30)}
+
+
+@dataclass
+class Source:
+    campaign_id: str | None
+    channel: str
+    tracking: list[str]
+    daily: float
+    answer_rate: float
+    mix: tuple[float, float, float, float]
+    lifecycle: Lifecycle = Lifecycle()
+
+
+@dataclass
+class Office:
+    location_id: str
+    weight: float
+    agents: list[str]
+    lifecycle: Lifecycle = Lifecycle()
+
+
+@dataclass
+class Profile:
+    first_real: datetime
+    real_days: int
+    sources: list[Source]
+    offices: list[Office]
+    hour_weights: list[float]
+    dow_factor: list[float]
+    voicemail_share: float
+    durations: dict[str, list[int]]
+    revenues: list[float]
+    pseudo_campaigns: list[dict] = field(default_factory=list)
+    pseudo_locations: list[dict] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Window:
+    start: date
+    end: date
+
+    def days(self) -> list[date]:
+        return [self.start + timedelta(days=i) for i in range((self.end - self.start).days)]
+
+
+def parse_stamp(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def stamp(value: datetime) -> str:
+    return value.strftime(STAMP)
+
+
+def latest_versions(rows: list[dict]) -> list[dict]:
+    latest: dict[str, dict] = {}
+    for row in rows:
+        current = latest.get(row["call_id"])
+        if current is None or row["updated_at"] > current["updated_at"]:
+            latest[row["call_id"]] = row
+    return list(latest.values())
+
+
+def duration_bucket(row: dict) -> str:
+    answered = row["answered"] == "true"
+    return row["outcome"] or ("unknown" if answered else "missed")
+
+
+def normalized(values: list[float]) -> tuple[float, ...]:
+    total = sum(values)
+    return tuple(v / total for v in values)
+
+
+def answered_mix(rows: list[dict], fallback: tuple[float, ...]) -> tuple[float, float, float, float]:
+    counts = Counter(r["outcome"] for r in rows if r["answered"] == "true")
+    if not sum(counts.values()):
+        return fallback
+    return normalized([float(counts[o]) for o in ANSWERED_OUTCOMES])
+
+
+def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict]) -> Profile:
+    rows = latest_versions(calls)
+    times = [parse_stamp(r["started_at"]) for r in rows]
+    first, last = min(times), max(times)
+    real_days = (last.date() - first.date()).days + 1
+
+    answered_rows = [r for r in rows if r["answered"] == "true"]
+    global_answer = len(answered_rows) / len(rows)
+    global_mix = answered_mix(rows, (0.3, 0.25, 0.4, 0.05))
+    unanswered = [r for r in rows if r["answered"] != "true"]
+    voicemail_share = sum(1 for r in unanswered if r["outcome"] == "voicemail") / max(1, len(unanswered))
+
+    durations: dict[str, list[int]] = defaultdict(list)
+    for r in rows:
+        durations[duration_bucket(r)].append(int(r["duration_seconds"]))
+    durations["all"] = [int(r["duration_seconds"]) for r in rows]
+    revenues = [float(r["revenue_usd"]) for r in rows if r["outcome"] == "booked" and r["revenue_usd"]]
+
+    hours = Counter(t.hour for t in times)
+    hour_weights = [float(hours[h]) for h in range(24)]
+    weekday_days = Counter((first.date() + timedelta(days=i)).weekday() for i in range(real_days))
+    weekday_calls = Counter(t.weekday() for t in times)
+    rates = [weekday_calls[d] / weekday_days[d] if weekday_days[d] else 0.0 for d in range(7)]
+    mean_rate = sum(rates) / 7
+    dow_factor = [r / mean_rate for r in rates]
+
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        grouped[r["campaign_id"] or f"~{r['marketing_channel']}"].append(r)
+    sources = []
+    for key, group in sorted(grouped.items()):
+        campaign_id = None if key.startswith("~") else key
+        channel = Counter(r["marketing_channel"] for r in group).most_common(1)[0][0]
+        sources.append(
+            Source(
+                campaign_id=campaign_id,
+                channel=channel,
+                tracking=sorted({r["tracking_number"] for r in group}),
+                daily=len(group) / real_days,
+                answer_rate=sum(1 for r in group if r["answered"] == "true") / len(group),
+                mix=answered_mix(group, global_mix),
+                lifecycle=CAMPAIGN_LAUNCHES.get(key, Lifecycle()),
+            )
+        )
+    for spec in PSEUDO_CAMPAIGNS:
+        booked, qualified, not_qualified, none = global_mix
+        mix = normalized([booked * spec["booking"], qualified, not_qualified, none])
+        sources.append(
+            Source(
+                campaign_id=spec["campaign_id"],
+                channel=spec["channel"],
+                tracking=[spec["tracking"]],
+                daily=spec["share"] * len(rows) / real_days,
+                answer_rate=min(0.98, global_answer * spec["answer"]),
+                mix=(mix[0], mix[1], mix[2], mix[3]),
+                lifecycle=spec["lifecycle"],
+            )
+        )
+
+    by_location: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        by_location[r["location_id"]].append(r)
+    offices = []
+    for loc in locations:
+        group = by_location.get(loc["location_id"], [])
+        agents = sorted({r["agent_id"] for r in group if r["agent_id"]}) or ["agt_00"]
+        offices.append(
+            Office(
+                loc["location_id"],
+                len(group) / len(rows),
+                agents,
+                LOCATION_LAUNCHES.get(loc["location_id"], Lifecycle()),
+            )
+        )
+    for spec in PSEUDO_LOCATIONS:
+        offices.append(Office(spec["location_id"], spec["weight"], spec["agents"], spec["lifecycle"]))
+
+    return Profile(
+        first_real=first,
+        real_days=real_days,
+        sources=sources,
+        offices=offices,
+        hour_weights=hour_weights,
+        dow_factor=dow_factor,
+        voicemail_share=voicemail_share,
+        durations=dict(durations),
+        revenues=revenues,
+        pseudo_campaigns=PSEUDO_CAMPAIGNS,
+        pseudo_locations=PSEUDO_LOCATIONS,
+    )
+
+
+def poisson(rng: random.Random, lam: float) -> int:
+    if lam <= 0:
+        return 0
+    if lam >= 30:
+        return max(0, round(rng.gauss(lam, math.sqrt(lam))))
+    limit, k, p = math.exp(-lam), 0, 1.0
+    while True:
+        p *= rng.random()
+        if p <= limit:
+            return k
+        k += 1
+
+
+def pick_duration(rng: random.Random, profile: Profile, bucket: str) -> int:
+    pool = profile.durations.get(bucket) or profile.durations["all"]
+    return max(1, round(rng.choice(pool) * rng.uniform(0.9, 1.1)))
+
+
+def make_call(rng, profile, day, src, offices, office_weights, active, window):
+    hour = rng.choices(range(24), weights=profile.hour_weights)[0]
+    for a in active:
+        if a.quiet_hours and a.quiet_hours[0] <= hour < a.quiet_hours[1]:
+            return None
+    started = datetime(day.year, day.month, day.day, hour, rng.randrange(60), rng.randrange(60), tzinfo=UTC)
+
+    answer_mult = 1.0
+    revenue_mult = 1.0
+    unattributed = 0.0
+    for a in active:
+        answer_mult *= a.answer
+        revenue_mult *= a.revenue
+        unattributed = max(unattributed, a.unattributed)
+
+    office = rng.choices(offices, weights=office_weights)[0]
+    campaign_id, channel, tracking = src.campaign_id, src.channel, rng.choice(src.tracking)
+    if campaign_id is not None and unattributed and rng.random() < unattributed:
+        pool = [s for s in profile.sources if s.campaign_id is None and s.channel == channel] or [
+            s for s in profile.sources if s.campaign_id is None
+        ]
+        if pool:
+            campaign_id, tracking = None, rng.choice(rng.choice(pool).tracking)
+
+    answered = rng.random() < min(0.98, src.answer_rate * answer_mult)
+    revenue = None
+    if answered:
+        outcome = rng.choices(ANSWERED_OUTCOMES, weights=src.mix)[0]
+        duration = pick_duration(rng, profile, outcome or "unknown")
+        agent = rng.choice(office.agents)
+        if outcome == "booked" and profile.revenues:
+            years_back = (window.end - day).days / 365
+            price = 1 - PRICE_DRIFT_PER_YEAR * years_back
+            revenue = round(rng.choice(profile.revenues) * rng.uniform(0.85, 1.15) * revenue_mult * price, 2)
+    else:
+        outcome = "voicemail" if rng.random() < profile.voicemail_share else "missed"
+        duration = pick_duration(rng, profile, outcome)
+        agent = ""
+    ended = started + timedelta(seconds=duration)
+    updated = ended + timedelta(seconds=rng.randint(5, 60))
+    if campaign_id is None:
+        dq_flag = "missing_campaign"
+    elif answered and not outcome:
+        dq_flag = "answered_no_outcome"
+    else:
+        dq_flag = ""
+    caller = hashlib.md5(f"pseudo-caller-{rng.randrange(CALLER_POOL)}".encode()).hexdigest()[:8]
+    return {
+        "started_at": stamp(started),
+        "ended_at": stamp(ended),
+        "duration_seconds": str(duration),
+        "caller_number_hash": f"h_{caller}",
+        "tracking_number": tracking,
+        "campaign_id": campaign_id or "",
+        "marketing_channel": channel,
+        "location_id": office.location_id,
+        "answered": "true" if answered else "false",
+        "outcome": outcome,
+        "revenue_usd": f"{revenue:.2f}" if revenue is not None else "",
+        "agent_id": agent,
+        "updated_at": stamp(updated),
+        "dq_flag": dq_flag,
+        "is_pseudo": "true",
+    }
+
+
+def generate(profile: Profile, window: Window, seed: int = SEED) -> list[dict]:
+    rng = random.Random(seed)
+    days = window.days()
+    span = max(1, len(days) - 1)
+    real_dates = [(profile.first_real + timedelta(days=i)).date() for i in range(profile.real_days)]
+    season_ref = sum(MONTH_FACTOR[d.month] for d in real_dates) / len(real_dates)
+    rows: list[dict] = []
+    for i, day in enumerate(days):
+        office_weights = [o.weight * o.lifecycle.level(day) for o in profile.offices]
+        if not sum(office_weights):
+            continue
+        growth = GROWTH_START + (1 - GROWTH_START) * i / span
+        shock = math.exp(rng.gauss(0, NOISE_SIGMA))
+        base = growth * MONTH_FACTOR[day.month] / season_ref * profile.dow_factor[day.weekday()] * shock
+        todays = [a for a in ANOMALIES if a.start <= day <= a.end]
+        for src in profile.sources:
+            level = src.lifecycle.level(day)
+            if level <= 0:
+                continue
+            active = [a for a in todays if a.applies(src.channel, src.campaign_id, day)]
+            volume = 1.0
+            for a in active:
+                volume *= a.volume
+            for _ in range(poisson(rng, src.daily * base * level * volume)):
+                row = make_call(rng, profile, day, src, profile.offices, office_weights, active, window)
+                if row:
+                    rows.append(row)
+    rows.sort(key=lambda r: (r["started_at"], r["tracking_number"]))
+    for n, row in enumerate(rows, start=1):
+        row["call_id"] = f"p_{n:06d}"
+    return [{k: row[k] for k in CALL_FIELDS} for row in rows]
+
+
+def read_csv(path: Path) -> list[dict]:
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def pseudo_dimensions(profile: Profile) -> tuple[list[dict], list[dict]]:
+    campaigns = [
+        {
+            "campaign_id": c["campaign_id"],
+            "name": c["name"],
+            "channel": c["channel"],
+            "daily_budget_usd": c["budget"],
+            "is_pseudo": "true",
+        }
+        for c in profile.pseudo_campaigns
+    ]
+    locations = [
+        {"location_id": loc["location_id"], "name": loc["name"], "timezone": loc["timezone"], "is_pseudo": "true"}
+        for loc in profile.pseudo_locations
+    ]
+    return campaigns, locations
+
+
+def report(profile: Profile, window: Window, calls: list[dict]) -> None:
+    by_month = Counter(r["started_at"][:7] for r in calls)
+    print(f"pseudo window {window.start} to {window.end - timedelta(days=1)}: {len(calls)} calls")
+    print("calls per month: " + ", ".join(f"{m} {n}" for m, n in sorted(by_month.items())))
+    seen = defaultdict(list)
+    for r in calls:
+        seen[r["campaign_id"] or "(unattributed)"].append(r["started_at"][:10])
+    for c in profile.pseudo_campaigns:
+        days = seen.get(c["campaign_id"], [])
+        if days:
+            print(f"  {c['campaign_id']} {c['name']}: {min(days)} to {max(days)}")
+    in_window = [a for a in ANOMALIES if window.start <= a.start < window.end and a.name != "Holiday"]
+    for a in in_window:
+        print(f"  anomaly {a.start} to {a.end}: {a.name}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate pseudo calls that precede the real data")
+    parser.add_argument("--data", type=Path, default=ROOT / "data")
+    parser.add_argument("--out", type=Path, default=ROOT / "pseudo")
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--days", type=int, default=PSEUDO_DAYS)
+    args = parser.parse_args()
+
+    profile = build_profile(
+        read_csv(args.data / "calls.csv"), read_csv(args.data / "campaigns.csv"), read_csv(args.data / "locations.csv")
+    )
+    end = profile.first_real.date()
+    window = Window(end - timedelta(days=args.days), end)
+    calls = generate(profile, window, args.seed)
+    campaigns, locations = pseudo_dimensions(profile)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    write_csv(args.out / "calls.csv", CALL_FIELDS, calls)
+    write_csv(args.out / "campaigns.csv", CAMPAIGN_FIELDS, campaigns)
+    write_csv(args.out / "locations.csv", LOCATION_FIELDS, locations)
+    report(profile, window, calls)
+
+
+if __name__ == "__main__":
+    main()

@@ -121,6 +121,18 @@ export function FilterBar({ options, filters, onChange, onRefresh, lastUpdated, 
         )}
       </div>
 
+      {options.has_pseudo && (
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={filters.pseudo}
+            onChange={(e) => onChange({ ...filters, pseudo: e.target.checked })}
+          />
+          <span className="switch-track" aria-hidden="true" />
+          Include pseudo data
+        </label>
+      )}
+
       <div className="filter-group">
         <details className="dropdown">
           <summary>

@@ -98,7 +98,10 @@ export function CallFeed({ filters }: { filters: Filters }) {
                 {rows.map((r) => (
                   <tr key={r.call_id}>
                     <td>{formatTime(r.started_at)}</td>
-                    <td>{r.source}</td>
+                    <td>
+                      {r.source}
+                      {r.is_pseudo && <span className="tag-pseudo">Pseudo</span>}
+                    </td>
                     <td>{r.office}</td>
                     <td>
                       <span className="badge">

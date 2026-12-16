@@ -11,7 +11,7 @@ UNATTRIBUTED = "Unattributed"
 UNATTRIBUTED_ID = "unattributed"
 SOURCE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_WINDOW = timedelta(days=7)
-MAX_WINDOW = timedelta(days=366)
+MAX_WINDOW = timedelta(days=1096)
 MAX_SOURCES = 20
 
 
@@ -21,11 +21,14 @@ class Filters:
     end: datetime
     sources: tuple[str, ...]
     outcomes: tuple[str, ...]
+    include_pseudo: bool = False
 
 
-def latest_call_time() -> datetime:
+def latest_call_time(include_pseudo: bool) -> datetime:
     with cursor() as cur:
-        cur.execute("SELECT max(started_at) AS latest FROM calls")
+        cur.execute(
+            "SELECT max(started_at) AS latest FROM calls WHERE %(all)s OR NOT is_pseudo", {"all": include_pseudo}
+        )
         latest = one(cur)["latest"]
     if latest is None:
         raise HTTPException(status_code=404, detail="no calls loaded")
@@ -48,6 +51,7 @@ def get_filters(
     to: str | None = Query(None),
     source: list[str] = Query(default=[]),
     outcome: list[str] = Query(default=[]),
+    include_pseudo: bool = Query(False),
 ) -> Filters:
     bad = [o for o in outcome if o not in OUTCOMES]
     if bad:
@@ -58,10 +62,10 @@ def get_filters(
     if invalid:
         raise HTTPException(status_code=400, detail=f"invalid source id: {invalid[0]!r}")
 
-    end = _parse(to, "to", True) if to else latest_call_time() + timedelta(seconds=1)
+    end = _parse(to, "to", True) if to else latest_call_time(include_pseudo) + timedelta(seconds=1)
     start = _parse(from_, "from", False) if from_ else end - DEFAULT_WINDOW
     if start >= end:
         raise HTTPException(status_code=400, detail="from must be before to")
     if end - start > MAX_WINDOW:
         raise HTTPException(status_code=400, detail="date range too large")
-    return Filters(start=start, end=end, sources=tuple(source), outcomes=tuple(outcome))
+    return Filters(start=start, end=end, sources=tuple(source), outcomes=tuple(outcome), include_pseudo=include_pseudo)

@@ -22,6 +22,8 @@ class FilterOptions(BaseModel):
     min_date: datetime | None
     max_date: datetime | None
     max_window_days: int
+    real_start: datetime | None
+    has_pseudo: bool
 
 
 class Summary(BaseModel):
@@ -71,3 +73,4 @@ class CallRow(BaseModel):
     answered: bool
     revenue: float | None
     agent_id: str | None
+    is_pseudo: bool

@@ -23,8 +23,9 @@ def truth(client):
                    count(*) FILTER (WHERE answered) AS answered,
                    COALESCE(sum(revenue_usd), 0)::float8 AS revenue,
                    count(*) FILTER (WHERE campaign_id IS NULL) AS unattributed,
-                   (SELECT count(*) FROM campaigns) AS campaigns
+                   (SELECT count(*) FROM campaigns WHERE NOT is_pseudo) AS campaigns
             FROM calls
+            WHERE NOT is_pseudo
             """
         )
         t = dict(one(cur))
@@ -32,7 +33,8 @@ def truth(client):
             """
             SELECT p.campaign_id AS id, p.name, p.channel
             FROM campaigns p
-            WHERE EXISTS (SELECT 1 FROM calls c WHERE c.campaign_id = p.campaign_id AND c.outcome = 'booked')
+            WHERE NOT p.is_pseudo
+              AND EXISTS (SELECT 1 FROM calls c WHERE c.campaign_id = p.campaign_id AND c.outcome = 'booked')
             ORDER BY p.campaign_id
             LIMIT 1
             """

@@ -9,7 +9,7 @@ from app.filters import get_filters
 
 
 def resolve(**overrides):
-    args = {"from_": None, "to": None, "source": [], "outcome": []}
+    args = {"from_": None, "to": None, "source": [], "outcome": [], "include_pseudo": False}
     args.update(overrides)
     return get_filters(**args)
 
@@ -26,7 +26,7 @@ def test_filter_options(client, truth):
     campaign = truth["campaign"]
     assert next(s for s in body["sources"] if s["id"] == campaign["id"]) == campaign
     assert "unknown" in body["outcomes"]
-    assert body["max_window_days"] == 366
+    assert body["max_window_days"] == 1096
 
 
 def test_default_window_is_seven_days_of_data():
@@ -47,9 +47,11 @@ def test_one_year_window_is_allowed():
     assert leap.end - leap.start == timedelta(days=366)
 
 
-def test_window_longer_than_366_days_is_rejected():
+def test_three_year_window_is_the_limit():
+    f = resolve(from_="2023-10-31", to="2026-10-30")
+    assert f.end - f.start == timedelta(days=1096)
     with pytest.raises(HTTPException) as error:
-        resolve(from_="2025-10-29", to="2026-10-30")
+        resolve(from_="2023-10-30", to="2026-10-30")
     assert error.value.status_code == 400
 
 

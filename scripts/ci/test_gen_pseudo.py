@@ -1,0 +1,143 @@
+import random
+import sys
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import gen_fixture
+import gen_pseudo
+
+
+def fixture_profile():
+    calls = gen_fixture.build(random.Random(gen_fixture.SEED))
+    campaigns = [
+        dict(zip(["campaign_id", "name", "channel", "daily_budget_usd"], c, strict=True)) for c in gen_fixture.CAMPAIGNS
+    ]
+    locations = [dict(zip(["location_id", "name", "timezone"], loc, strict=True)) for loc in gen_fixture.LOCATIONS]
+    return gen_pseudo.build_profile(calls, campaigns, locations)
+
+
+PROFILE = fixture_profile()
+END = PROFILE.first_real.date()
+WINDOW = gen_pseudo.Window(END - timedelta(days=gen_pseudo.PSEUDO_DAYS), END)
+CALLS = gen_pseudo.generate(PROFILE, WINDOW)
+
+
+def on(day):
+    return [r for r in CALLS if r["started_at"].startswith(day.isoformat())]
+
+
+class Generation(unittest.TestCase):
+    def test_deterministic(self):
+        self.assertEqual(CALLS, gen_pseudo.generate(PROFILE, WINDOW))
+
+    def test_different_seed_differs(self):
+        self.assertNotEqual(CALLS, gen_pseudo.generate(PROFILE, WINDOW, seed=gen_pseudo.SEED + 1))
+
+    def test_history_covers_two_years_and_ends_before_real_data(self):
+        self.assertEqual(CALLS[0]["started_at"][:10], WINDOW.start.isoformat())
+        self.assertLess(CALLS[-1]["started_at"], gen_pseudo.stamp(PROFILE.first_real))
+        self.assertGreater(len(CALLS), 10_000)
+
+    def test_ids_unique_and_marked_pseudo(self):
+        ids = [r["call_id"] for r in CALLS]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(all(i.startswith("p_") for i in ids))
+        self.assertTrue(all(r["is_pseudo"] == "true" for r in CALLS))
+
+    def test_rows_follow_the_load_rules(self):
+        for r in CALLS:
+            self.assertGreater(int(r["duration_seconds"]), 0)
+            self.assertLess(r["started_at"], r["ended_at"])
+            if r["revenue_usd"]:
+                self.assertEqual(r["outcome"], "booked")
+            if r["outcome"] == "booked":
+                self.assertTrue(r["revenue_usd"])
+            if r["answered"] == "false":
+                self.assertEqual(r["agent_id"], "")
+                self.assertIn(r["outcome"], ("missed", "voicemail"))
+            if not r["campaign_id"]:
+                self.assertEqual(r["dq_flag"], "missing_campaign")
+
+    def test_references_exist(self):
+        campaigns = {c["campaign_id"] for c in PROFILE.pseudo_campaigns} | {s.campaign_id for s in PROFILE.sources}
+        offices = {o.location_id for o in PROFILE.offices}
+        for r in CALLS:
+            self.assertTrue(not r["campaign_id"] or r["campaign_id"] in campaigns)
+            self.assertIn(r["location_id"], offices)
+
+    def test_volume_grows_toward_the_real_level(self):
+        first = [r for r in CALLS if r["started_at"] < "2024-11-01"]
+        last = [r for r in CALLS if r["started_at"] >= gen_pseudo.stamp(PROFILE.first_real - timedelta(days=61))]
+        self.assertGreater(len(last), len(first) * 1.2)
+
+
+class Phasing(unittest.TestCase):
+    def test_pseudo_sources_phase_out_before_real_data(self):
+        for spec in PROFILE.pseudo_campaigns:
+            days = [r["started_at"][:10] for r in CALLS if r["campaign_id"] == spec["campaign_id"]]
+            self.assertTrue(days, spec["campaign_id"])
+            self.assertLess(max(days), END.isoformat())
+        for spec in PROFILE.pseudo_locations:
+            days = [r["started_at"][:10] for r in CALLS if r["location_id"] == spec["location_id"]]
+            self.assertTrue(days, spec["location_id"])
+            self.assertLess(max(days), (END - timedelta(days=30)).isoformat())
+
+
+class Anomalies(unittest.TestCase):
+    def test_outage_silences_the_afternoon(self):
+        hours = {int(r["started_at"][11:13]) for r in on(date(2025, 2, 11))}
+        self.assertFalse(hours & set(range(14, 22)))
+
+    def test_lost_display_tracking_yields_no_display_calls(self):
+        for offset in range(7):
+            day = date(2026, 3, 3) + timedelta(days=offset)
+            self.assertFalse([r for r in on(day) if r["marketing_channel"] == "display"])
+
+    def test_tracking_misconfiguration_raises_unattributed_share(self):
+        def share(first, last):
+            rows = [r for r in CALLS if first.isoformat() <= r["started_at"][:10] <= last.isoformat()]
+            return sum(1 for r in rows if not r["campaign_id"]) / len(rows)
+
+        self.assertGreater(share(date(2025, 6, 10), date(2025, 6, 17)), share(date(2025, 5, 1), date(2025, 5, 31)) * 3)
+
+    def test_holiday_staffing_lowers_answer_rate(self):
+        def rate(first, last):
+            rows = [r for r in CALLS if first.isoformat() <= r["started_at"][:10] <= last.isoformat()]
+            return sum(1 for r in rows if r["answered"] == "true") / len(rows)
+
+        self.assertLess(rate(date(2025, 12, 15), date(2026, 1, 5)), rate(date(2025, 10, 1), date(2025, 11, 15)) - 0.05)
+
+    def test_pricing_change_lowers_booked_revenue(self):
+        def average(first, last):
+            values = [
+                float(r["revenue_usd"])
+                for r in CALLS
+                if first.isoformat() <= r["started_at"][:10] <= last.isoformat() and r["revenue_usd"]
+            ]
+            return sum(values) / len(values)
+
+        self.assertLess(
+            average(date(2025, 9, 1), date(2025, 9, 30)), average(date(2025, 10, 1), date(2025, 10, 31)) * 0.9
+        )
+
+
+class Lifecycles(unittest.TestCase):
+    def test_windows_start_and_end(self):
+        life = gen_pseudo.Lifecycle(start=date(2025, 1, 1), end=date(2025, 1, 31), ramp_days=10, wind_down_days=10)
+        self.assertEqual(life.level(date(2024, 12, 31)), 0.0)
+        self.assertEqual(life.level(date(2025, 2, 1)), 0.0)
+        self.assertAlmostEqual(life.level(date(2025, 1, 1)), 0.1)
+        self.assertEqual(life.level(date(2025, 1, 15)), 1.0)
+        self.assertAlmostEqual(life.level(date(2025, 1, 31)), 0.1)
+
+    def test_seasonal_windows(self):
+        life = gen_pseudo.Lifecycle(windows=((date(2025, 3, 1), date(2025, 3, 31)),))
+        self.assertEqual(life.level(date(2025, 3, 15)), 1.0)
+        self.assertEqual(life.level(date(2025, 4, 1)), 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

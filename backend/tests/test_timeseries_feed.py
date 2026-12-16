@@ -46,7 +46,7 @@ def test_calls_feed_cursor_keeps_calls_that_share_a_timestamp(client, truth):
     with cursor() as cur:
         cur.execute(
             "SELECT started_at, array_agg(call_id ORDER BY call_id DESC) AS ids "
-            "FROM calls GROUP BY started_at HAVING count(*) > 1 ORDER BY started_at DESC LIMIT 1"
+            "FROM calls WHERE NOT is_pseudo GROUP BY started_at HAVING count(*) > 1 ORDER BY started_at DESC LIMIT 1"
         )
         tie = cur.fetchone()
     if tie is None:

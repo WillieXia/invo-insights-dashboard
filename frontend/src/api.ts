@@ -14,6 +14,7 @@ function toParams(filters: Filters, extra: Record<string, string> = {}): string 
   if (filters.to) params.set("to", filters.to);
   filters.sources.forEach((s) => params.append("source", s));
   filters.outcomes.forEach((o) => params.append("outcome", o));
+  if (filters.pseudo) params.set("include_pseudo", "true");
   Object.entries(extra).forEach(([k, v]) => params.set(k, v));
   return params.toString();
 }
@@ -37,7 +38,8 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export const api = {
-  filterOptions: (signal?: AbortSignal) => getJson<FilterOptions>("/api/filters", signal),
+  filterOptions: (includePseudo: boolean, signal?: AbortSignal) =>
+    getJson<FilterOptions>(includePseudo ? "/api/filters?include_pseudo=true" : "/api/filters", signal),
   summary: (f: Filters, signal?: AbortSignal) =>
     getJson<Summary>(`/api/summary?${toParams(f)}`, signal),
   outcomesBySource: (f: Filters, signal?: AbortSignal) =>
