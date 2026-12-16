@@ -3,7 +3,7 @@
 Inbound call insights for a marketing manager: which marketing sources bring in the calls that matter, how calls turn out, and how volume moves over time. Postgres 18, FastAPI and React, running locally.
 
 ## What the dashboard shows
-- **Headline numbers:** booked revenue, calls, answer rate, bookings, qualified leads and revenue per call. Each one is compared with the preceding period of the same length
+- **Headline numbers:** booked revenue, calls, answer rate, bookings, qualified leads and revenue per call. Each one is compared with the same number of days just before the range (for example, "vs prior 7 days"). When the range ends on the latest, partial day, both windows stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. If the prior window starts before the loaded data, the card shows "No prior data"
 - **Outcomes by marketing source:** booked, qualified lead, not qualified, missed, voicemail and unknown per campaign, as counts or shares, plus an outcome-mix donut
 - **Call volume over time:** daily for any range, hourly for ranges up to 31 days
 - **Recent calls feed:** time, source, office, outcome, duration and revenue, with "Load more" paging

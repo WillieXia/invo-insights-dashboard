@@ -122,3 +122,27 @@ def test_pseudo_source_filter_is_empty_without_the_toggle(client, pseudo):
     params = {**pseudo["before_real"], "source": pseudo["campaign_id"]}
     assert client.get("/api/summary", params=params).json()["calls"] == 0
     assert client.get("/api/summary", params={**params, "include_pseudo": True}).json()["calls"] > 0
+
+
+def test_pseudo_callers_return_on_the_real_time_scale(pseudo):
+    with cursor() as cur:
+        cur.execute(
+            """
+            SELECT is_pseudo,
+                   count(prev)::float8 / count(*) AS share,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM started_at - prev) / 86400) AS gap
+            FROM (
+                SELECT is_pseudo, started_at,
+                       lag(started_at) OVER (PARTITION BY is_pseudo, caller_number_hash ORDER BY started_at) AS prev
+                FROM calls
+            ) t
+            GROUP BY is_pseudo
+            """
+        )
+        stats = {r["is_pseudo"]: r for r in cur.fetchall()}
+    real, fake = stats[False], stats[True]
+    if real["share"] < 0.01:
+        assert fake["share"] < 0.01
+        return
+    assert abs(fake["share"] - real["share"]) < 0.15
+    assert fake["gap"] <= 3 * real["gap"] + 1

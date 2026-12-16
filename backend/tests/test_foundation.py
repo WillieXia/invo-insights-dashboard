@@ -15,7 +15,9 @@ def resolve(**overrides):
 
 
 def test_health(client):
-    assert client.get("/api/health").json() == {"status": "ok"}
+    body = client.get("/api/health").json()
+    assert body["status"] == body["database"] == "ok"
+    assert body["latency_ms"] >= 0
 
 
 def test_filter_options(client, truth):

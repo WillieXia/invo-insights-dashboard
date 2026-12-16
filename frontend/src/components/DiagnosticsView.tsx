@@ -1,0 +1,235 @@
+import { useSyncExternalStore } from "react";
+import { KIND_LABELS, SEVERITY_LABELS, formatMs, formatUtc, lastKnown, statusText } from "../diagnostics";
+import type { Diagnostics } from "../api-schema";
+import type { DiagState } from "../diagnostics";
+import { requestLog } from "../requestLog";
+
+const number = new Intl.NumberFormat("en-US");
+
+const COUNTERS: { key: keyof Diagnostics["counters"]; label: string; tone: "neutral" | "warning" | "error" }[] = [
+  { key: "requests", label: "Requests", tone: "neutral" },
+  { key: "failed_requests", label: "Failed requests", tone: "error" },
+  { key: "retries", label: "Retries", tone: "warning" },
+  { key: "retries_recovered", label: "Recovered by retry", tone: "warning" },
+  { key: "pool_busy", label: "Pool busy", tone: "error" },
+  { key: "db_unavailable", label: "Database unavailable", tone: "error" },
+  { key: "server_error", label: "Server errors", tone: "error" },
+];
+
+function StatusBanner({ state }: { state: DiagState }) {
+  const { tone, title, detail } = statusText(state);
+  const data = lastKnown(state);
+  return (
+    <section className={`diag-banner diag-${tone}`} role="status" aria-live="polite" aria-label="Overall status">
+      <span className="diag-banner-dot" aria-hidden="true" />
+      <div className="diag-banner-text">
+        <div className="diag-banner-title">{title}</div>
+        <div className="diag-banner-detail">{detail}</div>
+      </div>
+      {data && (
+        <div className="diag-banner-meta">
+          <div>{state.kind === "unreachable" ? "Last successful check" : "Checked"}</div>
+          <strong>{formatUtc(data.checked_at)}</strong>
+          <div>API up since {formatUtc(data.started_at)}</div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function DatabaseCard({ data }: { data: Diagnostics }) {
+  const db = data.database;
+  return (
+    <section className="card" aria-label="Database">
+      <header className="card-header">
+        <h2>Database</h2>
+        <span className={`sev ${db.ok ? "sev-ok" : "sev-error"}`}>{db.ok ? "Reachable" : "Unreachable"}</span>
+      </header>
+      <dl className="diag-facts">
+        <div>
+          <dt>Latency</dt>
+          <dd>{db.latency_ms === null ? "-" : formatMs(db.latency_ms)}</dd>
+        </div>
+        <div className="diag-facts-wide">
+          <dt>Error</dt>
+          <dd className={db.error ? "diag-error-text" : undefined}>{db.error ?? "None"}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function PoolCard({ data }: { data: Diagnostics }) {
+  const p = data.pool;
+  const inUse = Math.max(p.size - p.available, 0);
+  const pct = p.max_size > 0 ? Math.min((inUse / p.max_size) * 100, 100) : 0;
+  return (
+    <section className="card" aria-label="Connection pool">
+      <header className="card-header">
+        <h2>Connection pool</h2>
+        <span className={`sev ${p.waiting > 0 ? "sev-warning" : "sev-ok"}`}>
+          {p.waiting > 0 ? `${p.waiting} waiting` : "No waiters"}
+        </span>
+      </header>
+      <div className="diag-meter" role="img" aria-label={`${inUse} of ${p.max_size} connections in use`}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+      <dl className="diag-facts">
+        <div>
+          <dt>In use</dt>
+          <dd>
+            {inUse} / {p.max_size}
+          </dd>
+        </div>
+        <div>
+          <dt>Open</dt>
+          <dd>{p.size}</dd>
+        </div>
+        <div>
+          <dt>Idle</dt>
+          <dd>{p.available}</dd>
+        </div>
+        <div>
+          <dt>Waiting</dt>
+          <dd>{p.waiting}</dd>
+        </div>
+        <div>
+          <dt>Timeout</dt>
+          <dd>{p.timeout_seconds} s</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function Counters({ data }: { data: Diagnostics }) {
+  return (
+    <section className="diag-counters" aria-label="Counters since API start">
+      {COUNTERS.map((c) => {
+        const value = data.counters[c.key];
+        return (
+          <div key={c.key} className={`diag-counter${value > 0 ? ` diag-counter-${c.tone}` : ""}`}>
+            <span className="kpi-label">{c.label}</span>
+            <span className="diag-counter-value">{number.format(value)}</span>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function EventsTable({ data }: { data: Diagnostics }) {
+  return (
+    <section className="card" aria-label="Server events">
+      <header className="card-header">
+        <h2>
+          Server events <span className="card-hint">NEWEST FIRST</span>
+        </h2>
+        <span className="muted">Times in UTC</span>
+      </header>
+      {data.events.length === 0 ? (
+        <p className="empty">No retries or failures recorded since the API started.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Severity</th>
+                <th>Kind</th>
+                <th>Path</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.events.map((e) => (
+                <tr key={e.id} className={`event-${e.severity}`}>
+                  <td>{formatUtc(e.at)}</td>
+                  <td>
+                    <span className={`sev sev-${e.severity}`}>{SEVERITY_LABELS[e.severity]}</span>
+                  </td>
+                  <td className="strong">{KIND_LABELS[e.kind]}</td>
+                  <td className="diag-path" title={e.path ?? undefined}>
+                    {e.path ?? "-"}
+                  </td>
+                  <td className="diag-message">{e.message}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BrowserRequests() {
+  const failures = useSyncExternalStore(requestLog.subscribe, requestLog.list);
+  return (
+    <section className="card" aria-label="Requests from this browser">
+      <header className="card-header">
+        <h2>
+          Requests from this browser <span className="card-hint">FAILED ONLY</span>
+        </h2>
+        <button type="button" className="button button-quiet" onClick={requestLog.clear} disabled={!failures.length}>
+          Clear
+        </button>
+      </header>
+      {failures.length === 0 ? (
+        <p className="empty">No failed dashboard requests since this page was opened.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Status</th>
+                <th>Path</th>
+                <th>Message</th>
+                <th className="num">Retry after</th>
+              </tr>
+            </thead>
+            <tbody>
+              {failures.map((f) => (
+                <tr key={f.id} className="event-error">
+                  <td>{formatUtc(f.at)}</td>
+                  <td>
+                    <span className="sev sev-error">{f.status === null ? "Network" : f.status}</span>
+                  </td>
+                  <td className="diag-path" title={f.path}>
+                    {f.path}
+                  </td>
+                  <td className="diag-message">{f.message}</td>
+                  <td className="num">{f.retryAfter ? (/^\d+$/.test(f.retryAfter) ? `${f.retryAfter} s` : f.retryAfter) : "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function DiagnosticsView({ state }: { state: DiagState }) {
+  const data = lastKnown(state);
+  return (
+    <>
+      <StatusBanner state={state} />
+      {state.kind === "loading" && <div className="skeleton chart-skeleton" />}
+      {data && (
+        <div className={state.kind === "unreachable" ? "diag-stale" : undefined}>
+          <div className="diag-stack">
+            <div className="diag-grid">
+              <DatabaseCard data={data} />
+              <PoolCard data={data} />
+            </div>
+            <Counters data={data} />
+            <EventsTable data={data} />
+          </div>
+        </div>
+      )}
+      <BrowserRequests />
+    </>
+  );
+}

@@ -5,7 +5,11 @@ from psycopg import sql
 from .db import cursor, one
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, UNATTRIBUTED_ID, Filters
 
-OUTCOME_EXPR = sql.SQL("COALESCE(c.outcome, CASE WHEN c.answered THEN 'unknown' ELSE 'missed' END)")
+STORED_OUTCOMES = tuple(o for o in OUTCOMES if o != "unknown")
+DERIVED_OUTCOMES = (("unknown", sql.SQL("c.answered")), ("missed", sql.SQL("NOT c.answered")))
+OUTCOME_EXPR = sql.SQL("COALESCE(c.outcome, CASE {} END)").format(
+    sql.SQL(" ").join(sql.SQL("WHEN {} THEN {}").format(cond, sql.Literal(label)) for label, cond in DERIVED_OUTCOMES)
+)
 SOURCE_EXPR = sql.SQL("COALESCE(cm.name, {})").format(sql.Literal(UNATTRIBUTED))
 SOURCE_ID_EXPR = sql.SQL("COALESCE(c.campaign_id, {})").format(sql.Literal(UNATTRIBUTED_ID))
 BASE = sql.SQL(
@@ -30,15 +34,14 @@ def _where(f: Filters) -> tuple[sql.Composable, dict]:
             sources.append(sql.SQL("c.campaign_id IS NULL"))
         clauses.append(sql.SQL("({})").format(sql.SQL(" OR ").join(sources)))
     if f.outcomes:
-        stored = [o for o in f.outcomes if o != "unknown"]
+        stored = [o for o in f.outcomes if o in STORED_OUTCOMES]
         matches: list[sql.Composable] = []
         if stored:
             matches.append(sql.SQL("c.outcome = ANY(%(outcomes)s)"))
             params["outcomes"] = stored
-        if "unknown" in f.outcomes:
-            matches.append(sql.SQL("(c.outcome IS NULL AND c.answered)"))
-        if "missed" in f.outcomes:
-            matches.append(sql.SQL("(c.outcome IS NULL AND NOT c.answered)"))
+        for label, cond in DERIVED_OUTCOMES:
+            if label in f.outcomes:
+                matches.append(sql.SQL("(c.outcome IS NULL AND {})").format(cond))
         clauses.append(sql.SQL("({})").format(sql.SQL(" OR ").join(matches)))
     return sql.SQL(" AND ").join(clauses), params
 
