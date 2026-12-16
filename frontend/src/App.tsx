@@ -96,15 +96,10 @@ export default function App() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    Promise.all([
-      api.summary(requested, controller.signal),
-      api.outcomesBySource(requested, controller.signal),
-      api.volume(requested, granularity, controller.signal),
-    ])
-      .then(([s, b, v]) => {
+    Promise.all([api.summary(requested, controller.signal), api.outcomesBySource(requested, controller.signal)])
+      .then(([s, b]) => {
         setSummary(s);
         setBySource(b);
-        setVolume(v);
         setLastUpdated(new Date());
         setLoading(false);
       })
@@ -112,6 +107,18 @@ export default function App() {
         if (e.name === "AbortError") return;
         setError(e.message);
         setLoading(false);
+      });
+    return () => controller.abort();
+  }, [requested]);
+
+  useEffect(() => {
+    if (!requested || !requested.from || !requested.to) return;
+    const controller = new AbortController();
+    api
+      .volume(requested, granularity, controller.signal)
+      .then(setVolume)
+      .catch((e: Error) => {
+        if (e.name !== "AbortError") setError(e.message);
       });
     return () => controller.abort();
   }, [requested, granularity]);
