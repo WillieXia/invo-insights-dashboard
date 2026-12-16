@@ -7,6 +7,7 @@ from app.main import app
 
 TARGET = Path(__file__).resolve().parents[2] / "frontend" / "src" / "api-schema.ts"
 SKIPPED = {"HTTPValidationError", "ValidationError"}
+PRIMITIVES = {"string": "string", "integer": "number", "number": "number", "boolean": "boolean", "null": "null"}
 
 
 def ts_type(schema: dict) -> str:
@@ -22,9 +23,7 @@ def ts_type(schema: dict) -> str:
     if kind == "array":
         inner = ts_type(schema["items"])
         return f"({inner})[]" if " | " in inner else f"{inner}[]"
-    return {"string": "string", "integer": "number", "number": "number", "boolean": "boolean", "null": "null"}.get(
-        kind, "unknown"
-    )
+    return PRIMITIVES.get(str(kind), "unknown")
 
 
 def render() -> str:
