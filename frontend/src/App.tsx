@@ -7,7 +7,7 @@ import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
-import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN } from "./types";
+import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN, hasData } from "./types";
 import type {
   FilterOptions,
   Filters,
@@ -69,7 +69,8 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const effective = useMemo(() => (options ? resolveFilters(options, filters) : null), [options, filters]);
+  const loaded = options && hasData(options) ? options : null;
+  const effective = useMemo(() => (loaded ? resolveFilters(loaded, filters) : null), [loaded, filters]);
   const requested = useDebounced(effective, FILTER_DEBOUNCE_MS);
 
   useEffect(() => {
@@ -133,9 +134,10 @@ export default function App() {
         <h1>INVO Insights</h1>
         <p className="muted">Inbound call performance by marketing source</p>
       </header>
-      {options && (
+      {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
+      {loaded && (
         <FilterBar
-          options={options}
+          options={loaded}
           filters={filters}
           onChange={setFilters}
           onRefresh={refresh}

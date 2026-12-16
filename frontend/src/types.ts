@@ -1,3 +1,6 @@
+export type { CallRow, FilterOptions, SourceOption, SourceOutcomes, Summary, VolumePoint } from "./api-schema";
+import type { FilterOptions, Summary } from "./api-schema";
+
 export const OUTCOMES = [
   "booked",
   "qualified_lead",
@@ -39,65 +42,14 @@ export interface Filters {
   outcomes: Outcome[];
 }
 
-export interface SourceOption {
-  id: string;
-  name: string;
-  channel: string;
-}
-
 export const SOURCE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-
-export interface FilterOptions {
-  sources: SourceOption[];
-  outcomes: Outcome[];
-  min_date: string;
-  max_date: string;
-  max_window_days: number;
-}
-
-export interface Summary {
-  calls: number;
-  answered: number;
-  answer_rate: number;
-  booked: number;
-  qualified_leads: number;
-  booking_rate: number;
-  revenue: number;
-  revenue_per_call: number;
-  start: string;
-  end: string;
-}
-
-export type SourceOutcomes = {
-  source_id: string;
-  source: string;
-  channel: string;
-  total: number;
-  answered: number;
-  revenue: number;
-} & Record<Outcome, number>;
 
 export type KpiSummary = Omit<Summary, "start" | "end">;
 
-export interface VolumePoint {
-  bucket: string;
-  calls: number;
-  answered: number;
-  booked: number;
-}
+export type LoadedOptions = FilterOptions & { min_date: string; max_date: string };
 
-export interface CallRow {
-  call_id: string;
-  started_at: string;
-  duration_seconds: number;
-  source_id: string;
-  source: string;
-  channel: string;
-  office: string;
-  outcome: Outcome;
-  answered: boolean;
-  revenue: number | null;
-  agent_id: string | null;
+export function hasData(options: FilterOptions): options is LoadedOptions {
+  return options.min_date !== null && options.max_date !== null;
 }
 
 export type Granularity = "hour" | "day";
