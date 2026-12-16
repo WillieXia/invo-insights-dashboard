@@ -14,6 +14,14 @@ $exists = psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'"
 if (-not $exists) { psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db" }
 
 $env:PGDATABASE = $db
-psql -v ON_ERROR_STOP=1 -f sql/01_schema.sql
+psql -v ON_ERROR_STOP=1 -q -f sql/01_schema.sql
+if ($LASTEXITCODE -ne 0) { throw "schema setup failed" }
+psql -v ON_ERROR_STOP=1 -q -f sql/06_pipeline_login.sql
+if ($LASTEXITCODE -ne 0) { throw "pipeline login setup failed" }
+
+if (-not $env:PIPELINE_PASSWORD) { throw "Set PIPELINE_PASSWORD in .env and run ALTER ROLE pipeline_role PASSWORD '...' as an admin" }
+$env:PGUSER = if ($env:PIPELINE_USER) { $env:PIPELINE_USER } else { "pipeline_role" }
+$env:PGPASSWORD = $env:PIPELINE_PASSWORD
 psql -v ON_ERROR_STOP=1 -f sql/02_load.sql
+if ($LASTEXITCODE -ne 0) { throw "load failed" }
 psql -c "SELECT (SELECT count(*) FROM raw.calls) AS raw_calls, (SELECT count(*) FROM calls) AS calls, (SELECT count(*) FROM campaigns) AS campaigns, (SELECT count(*) FROM locations) AS locations"
