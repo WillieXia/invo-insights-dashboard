@@ -1,7 +1,6 @@
-OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
-
-
 import pytest
+
+OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 
 
 @pytest.mark.parametrize(
