@@ -1,3 +1,7 @@
+import pytest
+
+from app.db import cursor
+
 FULL = {"from": "2026-09-01", "to": "2026-10-30"}
 
 
@@ -29,9 +33,41 @@ def test_calls_feed_is_newest_first_and_limited(client):
 
 def test_calls_feed_cursor_pages_backwards(client):
     first = client.get("/api/calls", params={"limit": 5}).json()
-    second = client.get("/api/calls", params={"limit": 5, "before": first[-1]["started_at"]}).json()
+    last = first[-1]
+    second = client.get(
+        "/api/calls", params={"limit": 5, "before": last["started_at"], "before_id": last["call_id"]}
+    ).json()
     assert second
-    assert all(r["started_at"] < first[-1]["started_at"] for r in second)
+    assert all((r["started_at"], r["call_id"]) < (last["started_at"], last["call_id"]) for r in second)
+
+
+def test_calls_feed_cursor_keeps_calls_that_share_a_timestamp(client):
+    with cursor() as cur:
+        cur.execute(
+            "SELECT started_at, array_agg(call_id ORDER BY call_id DESC) AS ids "
+            "FROM calls GROUP BY started_at HAVING count(*) > 1 ORDER BY started_at DESC LIMIT 1"
+        )
+        tie = cur.fetchone()
+    if tie is None:
+        pytest.skip("no calls share a timestamp in this dataset")
+    first_id, second_id = tie["ids"][0], tie["ids"][1]
+    page = client.get(
+        "/api/calls",
+        params={**FULL, "limit": 1, "before": tie["started_at"].isoformat(), "before_id": first_id},
+    ).json()
+    assert page[0]["call_id"] == second_id
+
+
+def test_calls_feed_pages_through_every_call_exactly_once(client):
+    seen = []
+    cursor = {}
+    while True:
+        page = client.get("/api/calls", params={**FULL, "limit": 200, **cursor}).json()
+        if not page:
+            break
+        seen += [r["call_id"] for r in page]
+        cursor = {"before": page[-1]["started_at"], "before_id": page[-1]["call_id"]}
+    assert len(seen) == len(set(seen)) == 5000
 
 
 def test_invalid_params(client):

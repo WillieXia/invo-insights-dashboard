@@ -121,9 +121,14 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
         return cur.fetchall()
 
 
-def get_recent_calls(f: Filters, limit: int, before: datetime | None) -> list[dict]:
+def get_recent_calls(
+    f: Filters, limit: int, before: datetime | None, before_id: str | None = None
+) -> list[dict]:
     where, params = _where(f)
-    if before is not None:
+    if before is not None and before_id is not None:
+        where += " AND (c.started_at, c.call_id) < (%(before)s, %(before_id)s)"
+        params.update({"before": before, "before_id": before_id})
+    elif before is not None:
         where += " AND c.started_at < %(before)s"
         params["before"] = before
     params["limit"] = limit
