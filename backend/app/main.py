@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import queries
+from .filters import Filters, get_filters
 
 app = FastAPI(title="INVO Insights API")
 
@@ -21,3 +22,13 @@ def health() -> dict:
 @app.get("/api/filters")
 def filter_options() -> dict:
     return queries.get_filter_options()
+
+
+@app.get("/api/summary")
+def summary(f: Filters = Depends(get_filters)) -> dict:
+    return queries.get_summary(f)
+
+
+@app.get("/api/outcomes-by-source")
+def outcomes_by_source(f: Filters = Depends(get_filters)) -> list[dict]:
+    return queries.get_outcomes_by_source(f)
