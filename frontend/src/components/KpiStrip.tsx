@@ -1,11 +1,11 @@
-import type { Summary } from "../types";
+import type { KpiSummary } from "../types";
 
 const number = new Intl.NumberFormat("en-US");
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const money2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
-export function KpiStrip({ summary }: { summary: Summary | null }) {
+export function KpiStrip({ summary }: { summary: KpiSummary | null }) {
   const tiles = summary
     ? [
         { label: "Calls", value: number.format(summary.calls), note: `${number.format(summary.answered)} answered` },
