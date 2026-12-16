@@ -50,6 +50,7 @@ export interface Diagnostics {
 
 export interface FilterOptions {
   sources: SourceOption[];
+  locations: LocationOption[];
   outcomes: ("booked" | "qualified_lead" | "not_qualified" | "missed" | "voicemail" | "unknown")[];
   min_date: string | null;
   max_date: string | null;
@@ -62,6 +63,39 @@ export interface Health {
   status: "ok" | "unavailable";
   database: "ok" | "unavailable";
   latency_ms: number | null;
+}
+
+export interface HistoryPoint {
+  bucket: string;
+  calls: number;
+  answered: number;
+  booked: number;
+  qualified_leads: number;
+  revenue: number;
+  paid_calls: number;
+  paid_booked: number;
+  paid_revenue: number;
+  spend: number;
+}
+
+export interface LocationOption {
+  id: string;
+  name: string;
+  timezone: string;
+}
+
+export interface OfficeMetrics {
+  location_id: string;
+  name: string;
+  timezone: string;
+  calls: number;
+  answered: number;
+  booked: number;
+  qualified_leads: number;
+  missed: number;
+  revenue: number;
+  spend: number;
+  agents: number;
 }
 
 export interface PoolState {
@@ -91,6 +125,7 @@ export interface SourceOutcomes {
   voicemail: number;
   unknown: number;
   revenue: number;
+  spend: number;
 }
 
 export interface Summary {

@@ -11,7 +11,17 @@ from psycopg_pool import PoolTimeout
 from . import db, diagnostics, queries
 from .db import close_pool, open_pool
 from .filters import HOURLY_MAX_WINDOW, Filters, get_filters
-from .schemas import CallRow, Diagnostics, FilterOptions, Health, SourceOutcomes, Summary, VolumePoint
+from .schemas import (
+    CallRow,
+    Diagnostics,
+    FilterOptions,
+    Health,
+    HistoryPoint,
+    OfficeMetrics,
+    SourceOutcomes,
+    Summary,
+    VolumePoint,
+)
 
 RETRY_AFTER_SECONDS = "2"
 
@@ -126,6 +136,21 @@ def summary(f: Filters = Depends(get_filters)) -> dict:
 @app.get("/api/outcomes-by-source", response_model=list[SourceOutcomes])
 def outcomes_by_source(f: Filters = Depends(get_filters)) -> list[dict]:
     return queries.get_outcomes_by_source(f)
+
+
+@app.get("/api/history", response_model=list[HistoryPoint])
+def history(
+    granularity: Literal["hour", "day"] = "day",
+    f: Filters = Depends(get_filters),
+) -> list[dict]:
+    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
+        raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
+    return queries.get_history(f, granularity)
+
+
+@app.get("/api/offices", response_model=list[OfficeMetrics])
+def offices(f: Filters = Depends(get_filters)) -> list[dict]:
+    return queries.get_offices(f)
 
 
 @app.get("/api/volume", response_model=list[VolumePoint])

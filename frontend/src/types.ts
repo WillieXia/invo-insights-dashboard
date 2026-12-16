@@ -1,4 +1,14 @@
-export type { CallRow, FilterOptions, SourceOption, SourceOutcomes, Summary, VolumePoint } from "./api-schema";
+export type {
+  CallRow,
+  HistoryPoint,
+  FilterOptions,
+  LocationOption,
+  OfficeMetrics,
+  SourceOption,
+  SourceOutcomes,
+  Summary,
+  VolumePoint,
+} from "./api-schema";
 import type { FilterOptions, Summary } from "./api-schema";
 
 export const OUTCOMES = [
@@ -48,6 +58,7 @@ export interface Filters {
   from: string;
   to: string;
   sources: string[];
+  locations: string[];
   outcomes: Outcome[];
   pseudo: boolean;
 }

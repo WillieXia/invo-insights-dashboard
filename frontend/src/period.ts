@@ -1,3 +1,4 @@
+import type { SpendKey, SpendMetrics } from "./spend";
 import type { KpiSummary, SourceOutcomes } from "./types";
 
 const DAY_MS = 86_400_000;
@@ -91,4 +92,16 @@ export function compareSummaries(current: KpiSummary, prior: PriorResult): Compa
   if (prior.status === "error") return { deltas: summaryDeltas(current, null), emptyText: "Comparison unavailable" };
   if (prior.summary.calls === 0) return { deltas: summaryDeltas(current, null), emptyText: "No prior calls" };
   return { deltas: summaryDeltas(current, prior.summary), emptyText: "No prior value" };
+}
+
+const SPEND_KEYS: SpendKey[] = ["spend", "costPerCall", "costPerBooking", "roas"];
+
+export function spendDeltas(current: SpendMetrics, prior: SpendMetrics | null): Record<SpendKey, Delta | null> {
+  return Object.fromEntries(
+    SPEND_KEYS.map((k) => {
+      const now = current[k];
+      const before = prior?.[k];
+      return [k, now === null || before === null || before === undefined ? null : delta(now, before, "percent")];
+    }),
+  ) as Record<SpendKey, Delta | null>;
 }

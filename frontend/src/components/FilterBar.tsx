@@ -57,10 +57,11 @@ function closeDropdown(target: EventTarget) {
   (target as HTMLElement).closest("details")?.removeAttribute("open");
 }
 
-function Icon({ name }: { name: "calendar" | "source" | "outcome" }) {
+function Icon({ name }: { name: "calendar" | "source" | "office" | "outcome" }) {
   const paths = {
     calendar: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
     source: "M4 6h16M7 12h10M10 18h4",
+    office: "M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
     outcome: "M20 6 9 17l-5-5",
   };
   return (
@@ -73,7 +74,7 @@ function Icon({ name }: { name: "calendar" | "source" | "outcome" }) {
 export function FilterBar({ options, filters, onChange }: Props) {
   const root = useRef<HTMLElement>(null);
   const resolved = resolveFilters(options, filters);
-  const filtered = filters.sources.length > 0 || filters.outcomes.length > 0;
+  const filtered = filters.sources.length > 0 || filters.locations.length > 0 || filters.outcomes.length > 0;
   const setDate = (field: "from" | "to", value: string) =>
     onChange({ ...resolved, range: "custom", [field]: value });
   const setRange = (key: RangeKey) =>
@@ -177,6 +178,37 @@ export function FilterBar({ options, filters, onChange }: Props) {
         </div>
       </details>
       <details className="dropdown">
+        <summary className={`pill ${filters.locations.length ? "pill-active" : ""}`}>
+          <Icon name="office" />
+          {filters.locations.length ? "Offices" : "All offices"}
+          {filters.locations.length > 0 && <span className="pill-count">{filters.locations.length}</span>}
+        </summary>
+        <div className="dropdown-panel">
+          <div className="dropdown-title">Offices</div>
+          <div className="dropdown-list">
+            {options.locations.map((l) => (
+              <label key={l.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={filters.locations.includes(l.id)}
+                  onChange={() => onChange({ ...filters, locations: toggle(filters.locations, l.id) })}
+                />
+                <span className="check-name">{l.name}</span>
+                <span className="check-meta">{l.timezone.replace("America/", "").replace(/_/g, " ")}</span>
+              </label>
+            ))}
+          </div>
+          <div className="dropdown-foot">
+            <button type="button" onClick={() => onChange({ ...filters, locations: options.locations.map((l) => l.id) })}>
+              Select all
+            </button>
+            <button type="button" onClick={() => onChange({ ...filters, locations: [] })}>
+              Clear
+            </button>
+          </div>
+        </div>
+      </details>
+      <details className="dropdown">
         <summary className={`pill ${filters.outcomes.length ? "pill-active" : ""}`}>
           <Icon name="outcome" />
           {filters.outcomes.length ? "Outcomes" : "All outcomes"}
@@ -219,7 +251,7 @@ export function FilterBar({ options, filters, onChange }: Props) {
         </label>
       )}
       {filtered && (
-        <button type="button" className="pill pill-clear" onClick={() => onChange({ ...filters, sources: [], outcomes: [] })}>
+        <button type="button" className="pill pill-clear" onClick={() => onChange({ ...filters, sources: [], locations: [], outcomes: [] })}>
           Clear filters
         </button>
       )}

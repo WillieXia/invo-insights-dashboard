@@ -61,8 +61,15 @@ class SourceOption(BaseModel):
     channel: str
 
 
+class LocationOption(BaseModel):
+    id: str
+    name: str
+    timezone: str
+
+
 class FilterOptions(BaseModel):
     sources: list[SourceOption]
+    locations: list[LocationOption]
     outcomes: list[Outcome]
     min_date: datetime | None
     max_date: datetime | None
@@ -97,6 +104,21 @@ class SourceOutcomes(BaseModel):
     voicemail: int
     unknown: int
     revenue: float
+    spend: float
+
+
+class OfficeMetrics(BaseModel):
+    location_id: str
+    name: str
+    timezone: str
+    calls: int
+    answered: int
+    booked: int
+    qualified_leads: int
+    missed: int
+    revenue: float
+    spend: float
+    agents: int
 
 
 class VolumePoint(BaseModel):
@@ -104,6 +126,19 @@ class VolumePoint(BaseModel):
     calls: int
     answered: int
     booked: int
+
+
+class HistoryPoint(BaseModel):
+    bucket: datetime
+    calls: int
+    answered: int
+    booked: int
+    qualified_leads: int
+    revenue: float
+    paid_calls: int
+    paid_booked: int
+    paid_revenue: float
+    spend: float
 
 
 class CallRow(BaseModel):

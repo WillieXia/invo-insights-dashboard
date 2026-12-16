@@ -14,6 +14,7 @@ DEFAULT_WINDOW = timedelta(days=7)
 MAX_WINDOW = timedelta(days=1096)
 HOURLY_MAX_WINDOW = timedelta(days=31)
 MAX_SOURCES = 20
+MAX_LOCATIONS = 50
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Filters:
     sources: tuple[str, ...]
     outcomes: tuple[str, ...]
     include_pseudo: bool = False
+    locations: tuple[str, ...] = ()
 
 
 def latest_call_time(include_pseudo: bool) -> datetime:
@@ -52,6 +54,7 @@ def get_filters(
     to: str | None = Query(None),
     source: list[str] = Query(default=[]),
     outcome: list[str] = Query(default=[]),
+    location: list[str] = Query(default=[]),
     include_pseudo: bool = Query(False),
 ) -> Filters:
     bad = [o for o in outcome if o not in OUTCOMES]
@@ -62,6 +65,11 @@ def get_filters(
     invalid = [s for s in source if not SOURCE_ID_PATTERN.match(s)]
     if invalid:
         raise HTTPException(status_code=400, detail=f"invalid source id: {invalid[0]!r}")
+    if len(location) > MAX_LOCATIONS:
+        raise HTTPException(status_code=400, detail="too many locations")
+    invalid = [loc for loc in location if not SOURCE_ID_PATTERN.match(loc)]
+    if invalid:
+        raise HTTPException(status_code=400, detail=f"invalid location id: {invalid[0]!r}")
 
     end = _parse(to, "to", True) if to else latest_call_time(include_pseudo) + timedelta(seconds=1)
     start = _parse(from_, "from", False) if from_ else end - DEFAULT_WINDOW
@@ -69,4 +77,11 @@ def get_filters(
         raise HTTPException(status_code=400, detail="from must be before to")
     if end - start > MAX_WINDOW:
         raise HTTPException(status_code=400, detail="date range too large")
-    return Filters(start=start, end=end, sources=tuple(source), outcomes=tuple(outcome), include_pseudo=include_pseudo)
+    return Filters(
+        start=start,
+        end=end,
+        sources=tuple(source),
+        outcomes=tuple(outcome),
+        include_pseudo=include_pseudo,
+        locations=tuple(location),
+    )

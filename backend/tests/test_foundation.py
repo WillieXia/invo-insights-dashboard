@@ -9,7 +9,7 @@ from app.filters import get_filters
 
 
 def resolve(**overrides):
-    args = {"from_": None, "to": None, "source": [], "outcome": [], "include_pseudo": False}
+    args = {"from_": None, "to": None, "source": [], "outcome": [], "location": [], "include_pseudo": False}
     args.update(overrides)
     return get_filters(**args)
 
