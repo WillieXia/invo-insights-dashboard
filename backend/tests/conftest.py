@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import cursor, get_pool, one
+from app.db import close_pool, cursor, one
 from app.main import app
 
 
@@ -9,7 +9,7 @@ from app.main import app
 def client():
     with TestClient(app) as c:
         yield c
-    get_pool().close()
+    close_pool()
 
 
 @pytest.fixture(scope="session")

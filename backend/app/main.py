@@ -1,13 +1,37 @@
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 
 from . import queries
+from .db import close_pool, open_pool
 from .filters import Filters, get_filters
 
-app = FastAPI(title="INVO Insights API")
+RETRY_AFTER_SECONDS = "2"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    open_pool()
+    yield
+    close_pool()
+
+
+app = FastAPI(title="INVO Insights API", lifespan=lifespan)
+
+
+@app.exception_handler(PoolTimeout)
+async def pool_exhausted(_: Request, __: PoolTimeout) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "database is busy, retry shortly"},
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,
