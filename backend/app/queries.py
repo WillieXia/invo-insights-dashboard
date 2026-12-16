@@ -79,6 +79,7 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
         SELECT {SOURCE_EXPR} AS source,
                COALESCE(max(cm.channel), 'unattributed') AS channel,
                count(*) AS total,
+               count(*) FILTER (WHERE c.answered) AS answered,
                {counts},
                COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
         {BASE} WHERE {where}

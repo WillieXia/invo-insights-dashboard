@@ -64,8 +64,11 @@ export type SourceOutcomes = {
   source: string;
   channel: string;
   total: number;
+  answered: number;
   revenue: number;
 } & Record<Outcome, number>;
+
+export type KpiSummary = Omit<Summary, "start" | "end">;
 
 export interface VolumePoint {
   bucket: string;
