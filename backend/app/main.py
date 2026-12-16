@@ -1,16 +1,17 @@
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Query, Request
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
-from . import queries
+from . import db, diagnostics, queries
 from .db import close_pool, open_pool
-from .filters import Filters, get_filters
-from .schemas import CallRow, FilterOptions, Health, SourceOutcomes, Summary, VolumePoint
+from .filters import HOURLY_MAX_WINDOW, Filters, get_filters
+from .schemas import CallRow, Diagnostics, FilterOptions, Health, SourceOutcomes, Summary, VolumePoint
 
 RETRY_AFTER_SECONDS = "2"
 
@@ -18,20 +19,50 @@ RETRY_AFTER_SECONDS = "2"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     open_pool()
-    yield
-    close_pool()
+    try:
+        yield
+    finally:
+        close_pool()
 
 
 app = FastAPI(title="INVO Insights API", lifespan=lifespan)
 
 
+def unavailable(detail: str) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": detail}, headers={"Retry-After": RETRY_AFTER_SECONDS})
+
+
 @app.exception_handler(PoolTimeout)
-async def pool_exhausted(_: Request, __: PoolTimeout) -> JSONResponse:
-    return JSONResponse(
-        status_code=503,
-        content={"detail": "database is busy, retry shortly"},
-        headers={"Retry-After": RETRY_AFTER_SECONDS},
-    )
+def pool_timeout(_: Request, error: PoolTimeout) -> JSONResponse:
+    pool = db.pool_state()
+    load = f"pool {pool['size']}/{pool['max_size']} open, {pool['available']} free, {pool['waiting']} waiting"
+    check = db.probe()
+    if check.ok:
+        diagnostics.record("pool_busy", "error", f"no free connection after a retry; {load}")
+        return unavailable("database is busy, retry shortly")
+    diagnostics.record("db_unavailable", "error", f"cannot reach the database ({check.error}); {load}")
+    return unavailable("database is unavailable, retry shortly")
+
+
+@app.exception_handler(psycopg.OperationalError)
+def database_error(_: Request, error: psycopg.OperationalError) -> JSONResponse:
+    diagnostics.record("db_unavailable", "error", f"query failed: {db.describe(error)}")
+    return unavailable("database is unavailable, retry shortly")
+
+
+@app.middleware("http")
+async def track_requests(request: Request, call_next):
+    token = diagnostics.current_path.set(request.url.path)
+    try:
+        response = await call_next(request)
+    except Exception as error:
+        diagnostics.record("server_error", "error", db.describe(error))
+        diagnostics.count_request(request.url.path, 500)
+        raise
+    finally:
+        diagnostics.current_path.reset(token)
+    diagnostics.count_request(request.url.path, response.status_code)
+    return response
 
 
 app.add_middleware(
@@ -43,8 +74,43 @@ app.add_middleware(
 
 
 @app.get("/api/health", response_model=Health)
-def health() -> dict:
-    return {"status": "ok"}
+def health(response: Response) -> dict:
+    check = db.probe()
+    state = "ok" if check.ok else "unavailable"
+    if not check.ok:
+        response.status_code = 503
+    return {"status": state, "database": state, "latency_ms": check.latency_ms}
+
+
+@app.get("/api/diagnostics", response_model=Diagnostics)
+def diagnostics_report() -> dict:
+    check = db.probe()
+    events, counters = diagnostics.snapshot()
+    now = datetime.now(UTC)
+    if not check.ok:
+        status = "down"
+    elif diagnostics.has_recent_events(events, now):
+        status = "degraded"
+    else:
+        status = "ok"
+    names = [
+        "requests",
+        "failed_requests",
+        "retries",
+        "retries_recovered",
+        "pool_busy",
+        "db_unavailable",
+        "server_error",
+    ]
+    return {
+        "status": status,
+        "checked_at": now,
+        "started_at": diagnostics.started_at,
+        "database": {"ok": check.ok, "latency_ms": check.latency_ms, "error": check.error},
+        "pool": db.pool_state(),
+        "counters": {name: counters.get(name, 0) for name in names},
+        "events": events,
+    }
 
 
 @app.get("/api/filters", response_model=FilterOptions)
@@ -67,6 +133,8 @@ def volume(
     granularity: Literal["hour", "day"] = "day",
     f: Filters = Depends(get_filters),
 ) -> list[dict]:
+    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
+        raise HTTPException(status_code=400, detail="hourly granularity is limited to 7 days")
     return queries.get_volume(f, granularity)
 
 
