@@ -5,6 +5,7 @@ import { FilterBar, resolveFilters } from "./components/FilterBar";
 import { KpiStrip } from "./components/KpiStrip";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
+import { useDebounced } from "./useDebounced";
 import { OUTCOMES, RANGE_KEYS } from "./types";
 import type {
   FilterOptions,
@@ -18,6 +19,7 @@ import type {
 } from "./types";
 
 const REFRESH_MS = 60 * 60 * 1000;
+const FILTER_DEBOUNCE_MS = 250;
 
 function readFilters(): Filters {
   const p = new URLSearchParams(window.location.search);
@@ -67,6 +69,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const effective = useMemo(() => (options ? resolveFilters(options, filters) : null), [options, filters]);
+  const requested = useDebounced(effective, FILTER_DEBOUNCE_MS);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,14 +92,14 @@ export default function App() {
   }, [filters, granularity]);
 
   useEffect(() => {
-    if (!effective || !effective.from || !effective.to) return;
+    if (!requested || !requested.from || !requested.to) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
     Promise.all([
-      api.summary(effective, controller.signal),
-      api.outcomesBySource(effective, controller.signal),
-      api.volume(effective, granularity, controller.signal),
+      api.summary(requested, controller.signal),
+      api.outcomesBySource(requested, controller.signal),
+      api.volume(requested, granularity, controller.signal),
     ])
       .then(([s, b, v]) => {
         setSummary(s);
@@ -111,7 +114,7 @@ export default function App() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [effective, granularity]);
+  }, [requested, granularity]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
 
@@ -141,7 +144,7 @@ export default function App() {
         <OutcomesBySource data={bySource} />
         <VolumeChart data={volume} granularity={granularity} onGranularityChange={setGranularity} />
       </div>
-      {effective && effective.from && effective.to && <CallFeed filters={effective} />}
+      {requested && requested.from && requested.to && <CallFeed filters={requested} />}
     </div>
   );
 }
