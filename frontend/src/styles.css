@@ -412,3 +412,8 @@ th {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+.segmented button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

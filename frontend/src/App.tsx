@@ -21,6 +21,11 @@ import type {
 
 const REFRESH_MS = 60 * 60 * 1000;
 const FILTER_DEBOUNCE_MS = 250;
+const HOURLY_MAX_DAYS = 7;
+
+function spanDays(from: string, to: string): number {
+  return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
+}
 
 function formatStart(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -78,6 +83,8 @@ export default function App() {
   const loaded = options && hasData(options) ? options : null;
   const effective = useMemo(() => (loaded ? resolveFilters(loaded, filters) : null), [loaded, filters]);
   const requested = useDebounced(effective, FILTER_DEBOUNCE_MS);
+  const hourlyAllowed = !requested || !requested.from || !requested.to || spanDays(requested.from, requested.to) <= HOURLY_MAX_DAYS;
+  const volumeGranularity: Granularity = hourlyAllowed ? granularity : "day";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -133,13 +140,13 @@ export default function App() {
     if (!requested || !requested.from || !requested.to) return;
     const controller = new AbortController();
     api
-      .volume(requested, granularity, controller.signal)
+      .volume(requested, volumeGranularity, controller.signal)
       .then(setVolume)
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
       });
     return () => controller.abort();
-  }, [requested, granularity]);
+  }, [requested, volumeGranularity]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
 
@@ -178,7 +185,8 @@ export default function App() {
         <OutcomesBySource data={bySource} />
         <VolumeChart
           data={volume}
-          granularity={granularity}
+          granularity={volumeGranularity}
+          hourlyAllowed={hourlyAllowed}
           onGranularityChange={setGranularity}
           realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
         />
