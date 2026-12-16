@@ -1,9 +1,9 @@
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException, Query
 
-from .db import cursor
+from .db import cursor, one
 
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 UNATTRIBUTED = "Unattributed"
@@ -23,7 +23,7 @@ class Filters:
 def latest_call_time() -> datetime:
     with cursor() as cur:
         cur.execute("SELECT max(started_at) AS latest FROM calls")
-        latest = cur.fetchone()["latest"]
+        latest = one(cur)["latest"]
     if latest is None:
         raise HTTPException(status_code=404, detail="no calls loaded")
     return latest
@@ -32,12 +32,12 @@ def latest_call_time() -> datetime:
 def _parse(value: str, name: str, exclusive_end: bool) -> datetime:
     try:
         if len(value) == 10:
-            parsed = datetime.combine(date.fromisoformat(value), datetime.min.time(), tzinfo=timezone.utc)
+            parsed = datetime.combine(date.fromisoformat(value), datetime.min.time(), tzinfo=UTC)
             return parsed + timedelta(days=1) if exclusive_end else parsed
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"invalid {name}: {value!r}")
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        raise HTTPException(status_code=400, detail=f"invalid {name}: {value!r}") from None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def get_filters(

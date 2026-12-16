@@ -18,10 +18,11 @@ def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
-def test_filter_options(client):
+def test_filter_options(client, truth):
     body = client.get("/api/filters").json()
     assert "Unattributed" in body["sources"]
-    assert len(body["sources"]) == 13
+    assert len(body["sources"]) == len(set(body["sources"])) == truth["sources"]
+    assert truth["campaign"]["name"] in body["sources"]
     assert "unknown" in body["outcomes"]
     assert body["max_window_days"] == 90
 

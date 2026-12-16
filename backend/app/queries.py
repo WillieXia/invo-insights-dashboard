@@ -1,4 +1,4 @@
-from .db import cursor
+from .db import cursor, one
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED
 
 SOURCE_EXPR = f"COALESCE(cm.name, '{UNATTRIBUTED}')"
@@ -14,7 +14,7 @@ def get_filter_options() -> dict:
         cur.execute(f"SELECT DISTINCT {SOURCE_EXPR} AS source {BASE} ORDER BY 1")
         sources = [r["source"] for r in cur.fetchall()]
         cur.execute("SELECT min(started_at) AS min_date, max(started_at) AS max_date FROM calls")
-        bounds = cur.fetchone()
+        bounds = one(cur)
     return {
         "sources": sources,
         "outcomes": OUTCOMES,
