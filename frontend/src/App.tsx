@@ -85,11 +85,9 @@ export default function App() {
   const effective = useMemo(() => (loaded ? resolveFilters(loaded, filters) : null), [loaded, filters]);
   const requested = useDebounced(effective, FILTER_DEBOUNCE_MS);
   const earliest = loaded?.min_date ?? null;
-  const latest = loaded?.max_date;
   const prior = useMemo(
-    () =>
-      requested && earliest ? priorRange(requested.range, requested.from, requested.to, earliest, latest) : null,
-    [requested, earliest, latest],
+    () => (requested && earliest ? priorRange(requested.range, requested.from, requested.to, earliest) : null),
+    [requested, earliest],
   );
 
   useEffect(() => {

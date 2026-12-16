@@ -29,23 +29,12 @@ const PRIOR_LABELS: Record<RangeKey, string> = {
   custom: "vs prior period",
 };
 
-export function priorRange(
-  range: RangeKey,
-  from: string,
-  to: string,
-  earliest: string,
-  latest?: string,
-): PriorRange | null {
+export function priorRange(range: RangeKey, from: string, to: string, earliest: string): PriorRange | null {
   if (!from || !to) return null;
-  const start = Date.parse(`${from}T00:00:00Z`);
-  const end = latest && latest.slice(0, 10) === to ? Date.parse(latest) + 1000 : Date.parse(`${to}T00:00:00Z`) + DAY_MS;
-  const priorStart = start - (end - start);
-  if (priorStart < Date.parse(earliest)) return null;
-  return {
-    from: new Date(priorStart).toISOString(),
-    to: new Date(start).toISOString(),
-    label: PRIOR_LABELS[range],
-  };
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
+  const prior = { from: shiftDate(from, days), to: shiftDate(from, 1) };
+  if (prior.from < earliest.slice(0, 10)) return null;
+  return { ...prior, label: PRIOR_LABELS[range] };
 }
 
 export interface Delta {
