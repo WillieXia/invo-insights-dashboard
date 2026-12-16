@@ -12,7 +12,7 @@ UNATTRIBUTED_ID = "unattributed"
 SOURCE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_WINDOW = timedelta(days=7)
 MAX_WINDOW = timedelta(days=1096)
-HOURLY_MAX_WINDOW = timedelta(days=7)
+HOURLY_MAX_WINDOW = timedelta(days=31)
 MAX_SOURCES = 20
 
 

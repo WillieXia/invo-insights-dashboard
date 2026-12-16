@@ -21,7 +21,7 @@ import type {
 
 const REFRESH_MS = 60 * 60 * 1000;
 const FILTER_DEBOUNCE_MS = 250;
-const HOURLY_MAX_DAYS = 7;
+const HOURLY_MAX_DAYS = 31;
 
 function spanDays(from: string, to: string): number {
   return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
