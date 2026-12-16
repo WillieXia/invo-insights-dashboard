@@ -22,12 +22,21 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 };
 
 export const OUTCOME_COLORS: Record<Outcome, string> = {
-  booked: "#2e8b57",
-  qualified_lead: "#2f6fb0",
-  not_qualified: "#9aa0a6",
-  missed: "#c0392b",
-  voicemail: "#d4a017",
-  unknown: "#cfd3d7",
+  booked: "#10b981",
+  qualified_lead: "#0ea5e9",
+  not_qualified: "#94a3b8",
+  missed: "#f43f5e",
+  voicemail: "#f59e0b",
+  unknown: "#cbd5e1",
+};
+
+export const OUTCOME_TEXT: Record<Outcome, string> = {
+  booked: "#047857",
+  qualified_lead: "#0369a1",
+  not_qualified: "#475569",
+  missed: "#be123c",
+  voicemail: "#b45309",
+  unknown: "#475569",
 };
 
 export const RANGE_KEYS = ["7d", "30d", "3m", "6m", "1y", "custom"] as const;

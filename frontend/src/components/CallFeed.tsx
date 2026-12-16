@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
+import { OUTCOME_COLORS, OUTCOME_LABELS, OUTCOME_TEXT } from "../types";
 import type { CallRow, Filters } from "../types";
 
 const PAGE = 25;
@@ -69,7 +69,7 @@ export function CallFeed({ filters }: { filters: Filters }) {
   };
 
   return (
-    <section className="card" aria-label="Recent calls">
+    <section className="card" id="calls" aria-label="Recent calls">
       <header className="card-header">
         <h2>Recent calls</h2>
         <span className="muted">Times in UTC</span>
@@ -104,13 +104,15 @@ export function CallFeed({ filters }: { filters: Filters }) {
                     </td>
                     <td>{r.office}</td>
                     <td>
-                      <span className="badge">
-                        <span className="dot" style={{ background: OUTCOME_COLORS[r.outcome] }} aria-hidden="true" />
+                      <span
+                        className="outcome-chip"
+                        style={{ background: `${OUTCOME_COLORS[r.outcome]}29`, color: OUTCOME_TEXT[r.outcome] }}
+                      >
                         {OUTCOME_LABELS[r.outcome]}
                       </span>
                     </td>
                     <td className="num">{formatDuration(r.duration_seconds)}</td>
-                    <td className="num">{r.revenue ? `$${r.revenue.toFixed(0)}` : "-"}</td>
+                    <td className="num strong">{r.revenue ? `$${r.revenue.toFixed(0)}` : "-"}</td>
                   </tr>
                 ))}
               </tbody>
