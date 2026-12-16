@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { shiftDate, shiftMonths } from "../period";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
 import type { Filters, LoadedOptions, Outcome, RangeKey } from "../types";
@@ -52,7 +53,25 @@ function toggle<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
+function closeDropdown(target: EventTarget) {
+  (target as HTMLElement).closest("details")?.removeAttribute("open");
+}
+
+function Icon({ name }: { name: "calendar" | "source" | "outcome" }) {
+  const paths = {
+    calendar: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
+    source: "M4 6h16M7 12h10M10 18h4",
+    outcome: "M20 6 9 17l-5-5",
+  };
+  return (
+    <svg className="pill-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
 export function FilterBar({ options, filters, onChange }: Props) {
+  const root = useRef<HTMLElement>(null);
   const resolved = resolveFilters(options, filters);
   const filtered = filters.sources.length > 0 || filters.outcomes.length > 0;
   const setDate = (field: "from" | "to", value: string) =>
@@ -60,18 +79,48 @@ export function FilterBar({ options, filters, onChange }: Props) {
   const setRange = (key: RangeKey) =>
     onChange(key === "custom" ? { ...resolved, range: "custom" } : { ...filters, range: key });
 
+  useEffect(() => {
+    const onPointer = (e: PointerEvent) => {
+      root.current?.querySelectorAll("details[open]").forEach((d) => {
+        if (!d.contains(e.target as Node)) d.removeAttribute("open");
+      });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") root.current?.querySelectorAll("details[open]").forEach((d) => d.removeAttribute("open"));
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
   return (
-    <section className="hero-filters" aria-label="Filters">
-      <label className="pill pill-select">
-        <span className="sr-only">Date range</span>
-        <select value={filters.range} onChange={(e) => setRange(e.target.value as RangeKey)}>
+    <section className="hero-filters" aria-label="Filters" ref={root}>
+      <details className="dropdown">
+        <summary className="pill">
+          <Icon name="calendar" />
+          {RANGE_LABELS[filters.range]}
+        </summary>
+        <div className="dropdown-panel">
+          <div className="dropdown-title">Date range</div>
           {(Object.keys(RANGE_LABELS) as RangeKey[]).map((k) => (
-            <option key={k} value={k}>
+            <button
+              key={k}
+              type="button"
+              className="option"
+              aria-pressed={filters.range === k}
+              onClick={(e) => {
+                setRange(k);
+                closeDropdown(e.currentTarget);
+              }}
+            >
               {RANGE_LABELS[k]}
-            </option>
+            </button>
           ))}
-        </select>
-      </label>
+        </div>
+      </details>
       {filters.range === "custom" && (
         <>
           <label className="pill pill-date">
@@ -97,38 +146,65 @@ export function FilterBar({ options, filters, onChange }: Props) {
         </>
       )}
       <details className="dropdown">
-        <summary className="pill">
-          {filters.sources.length ? `${filters.sources.length} sources` : "All sources"}
+        <summary className={`pill ${filters.sources.length ? "pill-active" : ""}`}>
+          <Icon name="source" />
+          {filters.sources.length ? "Sources" : "All sources"}
+          {filters.sources.length > 0 && <span className="pill-count">{filters.sources.length}</span>}
         </summary>
         <div className="dropdown-panel">
-          {options.sources.map((s) => (
-            <label key={s.id} className="check">
-              <input
-                type="checkbox"
-                checked={filters.sources.includes(s.id)}
-                onChange={() => onChange({ ...filters, sources: toggle(filters.sources, s.id) })}
-              />
-              {s.name}
-            </label>
-          ))}
+          <div className="dropdown-title">Marketing sources</div>
+          <div className="dropdown-list">
+            {options.sources.map((s) => (
+              <label key={s.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={filters.sources.includes(s.id)}
+                  onChange={() => onChange({ ...filters, sources: toggle(filters.sources, s.id) })}
+                />
+                <span className="check-name">{s.name}</span>
+                <span className="check-meta">{s.channel.replace(/_/g, " ")}</span>
+              </label>
+            ))}
+          </div>
+          <div className="dropdown-foot">
+            <button type="button" onClick={() => onChange({ ...filters, sources: options.sources.map((s) => s.id) })}>
+              Select all
+            </button>
+            <button type="button" onClick={() => onChange({ ...filters, sources: [] })}>
+              Clear
+            </button>
+          </div>
         </div>
       </details>
       <details className="dropdown">
-        <summary className="pill">
-          {filters.outcomes.length ? `${filters.outcomes.length} outcomes` : "All outcomes"}
+        <summary className={`pill ${filters.outcomes.length ? "pill-active" : ""}`}>
+          <Icon name="outcome" />
+          {filters.outcomes.length ? "Outcomes" : "All outcomes"}
+          {filters.outcomes.length > 0 && <span className="pill-count">{filters.outcomes.length}</span>}
         </summary>
         <div className="dropdown-panel">
-          {OUTCOMES.map((o: Outcome) => (
-            <label key={o} className="check">
-              <input
-                type="checkbox"
-                checked={filters.outcomes.includes(o)}
-                onChange={() => onChange({ ...filters, outcomes: toggle(filters.outcomes, o) })}
-              />
-              <span className="dot" style={{ background: OUTCOME_COLORS[o] }} aria-hidden="true" />
-              {OUTCOME_LABELS[o]}
-            </label>
-          ))}
+          <div className="dropdown-title">Call outcomes</div>
+          <div className="dropdown-list">
+            {OUTCOMES.map((o: Outcome) => (
+              <label key={o} className="check">
+                <input
+                  type="checkbox"
+                  checked={filters.outcomes.includes(o)}
+                  onChange={() => onChange({ ...filters, outcomes: toggle(filters.outcomes, o) })}
+                />
+                <span className="dot" style={{ background: OUTCOME_COLORS[o] }} aria-hidden="true" />
+                <span className="check-name">{OUTCOME_LABELS[o]}</span>
+              </label>
+            ))}
+          </div>
+          <div className="dropdown-foot">
+            <button type="button" onClick={() => onChange({ ...filters, outcomes: [...OUTCOMES] })}>
+              Select all
+            </button>
+            <button type="button" onClick={() => onChange({ ...filters, outcomes: [] })}>
+              Clear
+            </button>
+          </div>
         </div>
       </details>
       {options.has_pseudo && (

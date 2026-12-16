@@ -201,7 +201,7 @@ export default function App() {
     setPriorResult(null);
     api
       .outcomesBySource({ ...settled.filters, from: prior.from, to: prior.to }, controller.signal)
-      .then((b) => setPriorResult({ for: settled, result: { status: "ok", summary: summarize(b) } }))
+      .then((b) => setPriorResult({ for: settled, result: { status: "ok", summary: summarize(b), rows: b } }))
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setPriorResult({ for: settled, result: { status: "error" } });
@@ -310,7 +310,8 @@ export default function App() {
               label={compareLabel}
               rangeLabel={RANGE_LABELS[filters.range]}
               dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
-              volume={volume}
+              sources={bySource}
+              priorSources={paired?.status === "ok" ? paired.rows : null}
             >
               <FilterBar options={loaded} filters={filters} onChange={setFilters} />
             </Hero>

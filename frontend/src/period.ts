@@ -1,4 +1,4 @@
-import type { KpiSummary } from "./types";
+import type { KpiSummary, SourceOutcomes } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -76,7 +76,10 @@ export function summaryDeltas(current: KpiSummary, prior: KpiSummary | null): Re
   ) as Record<DeltaKey, Delta | null>;
 }
 
-export type PriorResult = { status: "ok"; summary: KpiSummary } | { status: "none" } | { status: "error" };
+export type PriorResult =
+  | { status: "ok"; summary: KpiSummary; rows: SourceOutcomes[] }
+  | { status: "none" }
+  | { status: "error" };
 
 export interface Comparison {
   deltas: Record<DeltaKey, Delta | null>;
