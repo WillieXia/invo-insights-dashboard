@@ -7,6 +7,7 @@ Inbound call insights dashboard: call outcomes by marketing source, volume over 
 - `scripts/load.ps1` loads `data/*.csv` into Postgres in one transaction
 - `backend/` FastAPI API (`/api/filters`, `/summary`, `/outcomes-by-source`, `/volume`, `/calls`) and pytest suite
 - `frontend/` Vite + React + TypeScript + Recharts dashboard
+- `scripts/gen_fixture.py` generates small synthetic CSVs (no real data) into the git-ignored `fixtures/` for CI
 - `docs/dashboard-wireframes.svg` low-fidelity wireframes
 
 ## Setup
@@ -16,4 +17,7 @@ Inbound call insights dashboard: call outcomes by marketing source, volume over 
 4. Frontend: `npm install` then `npm run dev` from `frontend/`, and open http://localhost:5173.
 
 ## Tests
-`python -m pytest` from `backend/` (needs the database loaded).
+`python -m pytest` from `backend/` (needs the database loaded). Tests compute their expected values from the database, so they pass on the real data or the fixture. Frontend: `npm run build` and `npm test` from `frontend/`.
+
+## CI
+Every pull request runs `.github/workflows/ci.yml`: repo hygiene (no data, secrets, or code comments; gitleaks), database and API tests on Postgres 18 with the generated fixture, backend lint, format, types and audit (ruff, pyright, pip-audit), and frontend lint, build, tests and audit (biome, tsc, vite, npm audit). `All checks passed` is the single required status. CodeQL and Dependabot run alongside, and `.github/workflows/pr-risk.yml` adds a Claude risk rating (Low, Medium, High) to each PR description, blocking High until a human adds `risk-accepted`.
