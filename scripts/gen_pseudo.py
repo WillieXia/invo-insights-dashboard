@@ -13,7 +13,6 @@ SEED = 11
 PSEUDO_DAYS = 730
 GROWTH_START = 0.6
 NOISE_SIGMA = 0.08
-CALLER_POOL = 25_000
 PRICE_DRIFT_PER_YEAR = 0.04
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 MONTH_FACTOR = {
@@ -242,6 +241,8 @@ class Profile:
     voicemail_share: float
     durations: dict[str, list[int]]
     revenues: list[float]
+    repeat_share: float = 0.0
+    repeat_gaps: list[float] = field(default_factory=list)
     pseudo_campaigns: list[dict] = field(default_factory=list)
     pseudo_locations: list[dict] = field(default_factory=list)
 
@@ -289,6 +290,18 @@ def answered_mix(rows: list[dict], fallback: tuple[float, ...]) -> tuple[float, 
     return normalized([float(counts[o]) for o in ANSWERED_OUTCOMES])
 
 
+def caller_returns(rows: list[dict]) -> tuple[float, list[float]]:
+    last_seen: dict[str, datetime] = {}
+    gaps: list[float] = []
+    for r in sorted(rows, key=lambda r: r["started_at"]):
+        at = parse_stamp(r["started_at"])
+        previous = last_seen.get(r["caller_number_hash"])
+        if previous is not None:
+            gaps.append((at - previous).total_seconds() / 86400)
+        last_seen[r["caller_number_hash"]] = at
+    return len(gaps) / max(1, len(rows)), gaps
+
+
 def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict]) -> Profile:
     rows = latest_versions(calls)
     times = [parse_stamp(r["started_at"]) for r in rows]
@@ -306,6 +319,7 @@ def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict
         durations[duration_bucket(r)].append(int(r["duration_seconds"]))
     durations["all"] = [int(r["duration_seconds"]) for r in rows]
     revenues = [float(r["revenue_usd"]) for r in rows if r["outcome"] == "booked" and r["revenue_usd"]]
+    repeat_share, repeat_gaps = caller_returns(rows)
 
     hours = Counter(t.hour for t in times)
     hour_weights = [float(hours[h]) for h in range(24)]
@@ -376,6 +390,8 @@ def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict
         voicemail_share=voicemail_share,
         durations=dict(durations),
         revenues=revenues,
+        repeat_share=repeat_share,
+        repeat_gaps=repeat_gaps,
         pseudo_campaigns=PSEUDO_CAMPAIGNS,
         pseudo_locations=PSEUDO_LOCATIONS,
     )
@@ -445,12 +461,11 @@ def make_call(rng, profile, day, src, offices, office_weights, active, window):
         dq_flag = "answered_no_outcome"
     else:
         dq_flag = ""
-    caller = hashlib.md5(f"pseudo-caller-{rng.randrange(CALLER_POOL)}".encode()).hexdigest()[:8]
     return {
         "started_at": stamp(started),
         "ended_at": stamp(ended),
         "duration_seconds": str(duration),
-        "caller_number_hash": f"h_{caller}",
+        "caller_number_hash": "",
         "tracking_number": tracking,
         "campaign_id": campaign_id or "",
         "marketing_channel": channel,
@@ -465,6 +480,27 @@ def make_call(rng, profile, day, src, offices, office_weights, active, window):
     }
 
 
+class CallerPool:
+    def __init__(self) -> None:
+        self.by_day: dict[date, list[str]] = defaultdict(list)
+        self.last_day: dict[str, date] = {}
+        self.created = 0
+
+    def pick(self, rng: random.Random, profile: Profile, day: date) -> str:
+        caller = None
+        if profile.repeat_gaps and rng.random() < profile.repeat_share:
+            target = day - timedelta(days=math.ceil(rng.choice(profile.repeat_gaps)))
+            latest = [c for c in self.by_day.get(target, []) if self.last_day[c] == target]
+            if latest:
+                caller = rng.choice(latest)
+        if caller is None:
+            self.created += 1
+            caller = "h_" + hashlib.md5(f"pseudo-caller-{self.created}".encode()).hexdigest()[:8]
+        self.by_day[day].append(caller)
+        self.last_day[caller] = day
+        return caller
+
+
 def generate(profile: Profile, window: Window, seed: int = SEED) -> list[dict]:
     rng = random.Random(seed)
     days = window.days()
@@ -472,6 +508,7 @@ def generate(profile: Profile, window: Window, seed: int = SEED) -> list[dict]:
     real_dates = [(profile.first_real + timedelta(days=i)).date() for i in range(profile.real_days)]
     season_ref = sum(MONTH_FACTOR[d.month] for d in real_dates) / len(real_dates)
     rows: list[dict] = []
+    callers = CallerPool()
     for i, day in enumerate(days):
         office_weights = [o.weight * o.lifecycle.level(day) for o in profile.offices]
         if not sum(office_weights):
@@ -491,6 +528,7 @@ def generate(profile: Profile, window: Window, seed: int = SEED) -> list[dict]:
             for _ in range(poisson(rng, src.daily * base * level * volume)):
                 row = make_call(rng, profile, day, src, profile.offices, office_weights, active, window)
                 if row:
+                    row["caller_number_hash"] = callers.pick(rng, profile, day)
                     rows.append(row)
     rows.sort(key=lambda r: (r["started_at"], r["tracking_number"]))
     for n, row in enumerate(rows, start=1):
