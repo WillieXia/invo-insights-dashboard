@@ -8,7 +8,7 @@ import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
 import { compareSummaries, comparisonWindows } from "./period";
-import type { PriorResult } from "./period";
+import type { ComparisonWindows, PriorResult } from "./period";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
 import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN, hasData } from "./types";
@@ -25,6 +25,11 @@ import type {
 
 const REFRESH_MS = 60 * 60 * 1000;
 const FILTER_DEBOUNCE_MS = 250;
+
+interface Snapshot {
+  filters: Filters;
+  windows: ComparisonWindows | null;
+}
 const HOURLY_MAX_DAYS = 7;
 
 function spanDays(from: string, to: string): number {
@@ -72,6 +77,7 @@ function writeFilters(f: Filters, granularity: Granularity) {
 
 export default function App() {
   const [options, setOptions] = useState<FilterOptions | null>(null);
+  const [optionsPseudo, setOptionsPseudo] = useState<boolean | null>(null);
   const [filters, setFilters] = useState<Filters>(readFilters);
   const [granularity, setGranularity] = useState<Granularity>(
     new URLSearchParams(window.location.search).get("view") === "hour" ? "hour" : "day",
@@ -83,30 +89,34 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [summaryFor, setSummaryFor] = useState<Filters | null>(null);
-  const [priorResult, setPriorResult] = useState<{ for: Filters; result: PriorResult } | null>(null);
+  const [summaryFor, setSummaryFor] = useState<Snapshot | null>(null);
+  const [priorResult, setPriorResult] = useState<{ for: Snapshot; result: PriorResult } | null>(null);
 
   const loaded = options && hasData(options) ? options : null;
   const effective = useMemo(() => (loaded ? resolveFilters(loaded, filters) : null), [loaded, filters]);
-  const requested = useDebounced(effective, FILTER_DEBOUNCE_MS);
+  const snapshot = useMemo<Snapshot | null>(() => {
+    if (!effective || !loaded) return null;
+    const consistent = optionsPseudo === effective.pseudo;
+    return {
+      filters: effective,
+      windows: consistent ? comparisonWindows(effective.from, effective.to, loaded.min_date, loaded.max_date) : null,
+    };
+  }, [effective, loaded, optionsPseudo]);
+  const settled = useDebounced(snapshot, FILTER_DEBOUNCE_MS);
+  const requested = settled?.filters ?? null;
+  const windows = settled?.windows ?? null;
   const hourlyAllowed = !requested || !requested.from || !requested.to || spanDays(requested.from, requested.to) <= HOURLY_MAX_DAYS;
   const volumeGranularity: Granularity = hourlyAllowed ? granularity : "day";
-  const earliest = loaded?.min_date ?? null;
-  const latest = loaded?.max_date;
-  const windows = useMemo(
-    () =>
-      requested && earliest
-        ? comparisonWindows(requested.from, requested.to, earliest, latest)
-        : null,
-    [requested, earliest, latest],
-  );
-  const prior = windows?.prior ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
+    const pseudo = filters.pseudo;
     api
-      .filterOptions(filters.pseudo, controller.signal)
-      .then(setOptions)
+      .filterOptions(pseudo, controller.signal)
+      .then((o) => {
+        setOptions(o);
+        setOptionsPseudo(pseudo);
+      })
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
       });
@@ -132,15 +142,16 @@ export default function App() {
   }, [filters, granularity]);
 
   useEffect(() => {
-    if (!requested || !requested.from || !requested.to || !windows) return;
+    if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
+    const { filters: current, windows: span } = settled;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
     api
-      .outcomesBySource({ ...requested, to: windows.currentTo }, controller.signal)
+      .outcomesBySource({ ...current, to: span.currentTo }, controller.signal)
       .then((b) => {
         setSummary(summarize(b));
-        setSummaryFor(requested);
+        setSummaryFor(settled);
         setBySource(b);
         setLastUpdated(new Date());
         setLoading(false);
@@ -151,7 +162,7 @@ export default function App() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [requested, windows]);
+  }, [settled]);
 
   useEffect(() => {
     if (!requested || !requested.from || !requested.to) return;
@@ -166,31 +177,32 @@ export default function App() {
   }, [requested, volumeGranularity]);
 
   useEffect(() => {
-    if (!requested || !requested.from || !requested.to) {
+    if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) {
       setPriorResult(null);
       return;
     }
+    const prior = settled.windows.prior;
     if (!prior) {
-      setPriorResult({ for: requested, result: { status: "none" } });
+      setPriorResult({ for: settled, result: { status: "none" } });
       return;
     }
     const controller = new AbortController();
     setPriorResult(null);
     api
-      .outcomesBySource({ ...requested, from: prior.from, to: prior.to }, controller.signal)
-      .then((b) => setPriorResult({ for: requested, result: { status: "ok", summary: summarize(b) } }))
+      .outcomesBySource({ ...settled.filters, from: prior.from, to: prior.to }, controller.signal)
+      .then((b) => setPriorResult({ for: settled, result: { status: "ok", summary: summarize(b) } }))
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
-        setPriorResult({ for: requested, result: { status: "error" } });
+        setPriorResult({ for: settled, result: { status: "error" } });
         setError(`Prior-period comparison failed: ${e.message}`);
       });
     return () => controller.abort();
-  }, [requested, prior]);
+  }, [settled]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
-  const paired = summary && summaryFor === requested && priorResult?.for === requested ? priorResult.result : null;
+  const paired = summary && summaryFor === settled && priorResult?.for === settled ? priorResult.result : null;
   const comparison = summary && paired ? compareSummaries(summary, paired) : null;
-  const compareLabel = prior?.label ?? null;
+  const compareLabel = windows?.prior?.label ?? null;
 
   return (
     <div className="shell">
