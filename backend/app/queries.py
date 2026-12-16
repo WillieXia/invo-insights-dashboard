@@ -137,9 +137,7 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
         return cur.fetchall()
 
 
-def get_recent_calls(
-    f: Filters, limit: int, before: datetime | None, before_id: str | None = None
-) -> list[dict]:
+def get_recent_calls(f: Filters, limit: int, before: datetime | None, before_id: str | None = None) -> list[dict]:
     where, params = _where(f)
     if before is not None and before_id is not None:
         where = sql.SQL("{} AND (c.started_at, c.call_id) < (%(before)s, %(before_id)s)").format(where)

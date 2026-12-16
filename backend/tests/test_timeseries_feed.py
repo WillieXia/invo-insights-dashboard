@@ -2,13 +2,11 @@ import pytest
 
 from app.db import cursor
 
-FULL = {"from": "2026-09-01", "to": "2026-10-30"}
 
-
-def test_volume_daily_covers_every_day(client):
-    days = client.get("/api/volume", params={**FULL, "granularity": "day"}).json()
-    assert len(days) == 60
-    assert sum(d["calls"] for d in days) == 5000
+def test_volume_daily_covers_every_day(client, truth):
+    days = client.get("/api/volume", params={**truth["full"], "granularity": "day"}).json()
+    assert len(days) == truth["days"]
+    assert sum(d["calls"] for d in days) == truth["calls"]
 
 
 def test_volume_hourly_matches_summary(client):
@@ -17,11 +15,12 @@ def test_volume_hourly_matches_summary(client):
     assert sum(h["calls"] for h in hours) == client.get("/api/summary").json()["calls"]
 
 
-def test_calls_feed_filters(client):
-    params = {**FULL, "source": "Search - Core Services", "outcome": "booked", "limit": 200}
+def test_calls_feed_filters(client, truth):
+    name = truth["campaign"]["name"]
+    params = {**truth["full"], "source": name, "outcome": "booked", "limit": 200}
     rows = client.get("/api/calls", params=params).json()
     assert rows
-    assert all(r["source"] == "Search - Core Services" and r["outcome"] == "booked" for r in rows)
+    assert all(r["source"] == name and r["outcome"] == "booked" for r in rows)
 
 
 def test_calls_feed_is_newest_first_and_limited(client):
@@ -41,7 +40,7 @@ def test_calls_feed_cursor_pages_backwards(client):
     assert all((r["started_at"], r["call_id"]) < (last["started_at"], last["call_id"]) for r in second)
 
 
-def test_calls_feed_cursor_keeps_calls_that_share_a_timestamp(client):
+def test_calls_feed_cursor_keeps_calls_that_share_a_timestamp(client, truth):
     with cursor() as cur:
         cur.execute(
             "SELECT started_at, array_agg(call_id ORDER BY call_id DESC) AS ids "
@@ -53,21 +52,21 @@ def test_calls_feed_cursor_keeps_calls_that_share_a_timestamp(client):
     first_id, second_id = tie["ids"][0], tie["ids"][1]
     page = client.get(
         "/api/calls",
-        params={**FULL, "limit": 1, "before": tie["started_at"].isoformat(), "before_id": first_id},
+        params={**truth["full"], "limit": 1, "before": tie["started_at"].isoformat(), "before_id": first_id},
     ).json()
     assert page[0]["call_id"] == second_id
 
 
-def test_calls_feed_pages_through_every_call_exactly_once(client):
+def test_calls_feed_pages_through_every_call_exactly_once(client, truth):
     seen = []
     cursor = {}
     while True:
-        page = client.get("/api/calls", params={**FULL, "limit": 200, **cursor}).json()
+        page = client.get("/api/calls", params={**truth["full"], "limit": 200, **cursor}).json()
         if not page:
             break
         seen += [r["call_id"] for r in page]
         cursor = {"before": page[-1]["started_at"], "before_id": page[-1]["call_id"]}
-    assert len(seen) == len(set(seen)) == 5000
+    assert len(seen) == len(set(seen)) == truth["calls"]
 
 
 def test_invalid_params(client):
