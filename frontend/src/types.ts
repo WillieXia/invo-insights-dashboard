@@ -39,8 +39,16 @@ export interface Filters {
   outcomes: Outcome[];
 }
 
+export interface SourceOption {
+  id: string;
+  name: string;
+  channel: string;
+}
+
+export const SOURCE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 export interface FilterOptions {
-  sources: string[];
+  sources: SourceOption[];
   outcomes: Outcome[];
   min_date: string;
   max_date: string;
@@ -61,6 +69,7 @@ export interface Summary {
 }
 
 export type SourceOutcomes = {
+  source_id: string;
   source: string;
   channel: string;
   total: number;
@@ -81,6 +90,7 @@ export interface CallRow {
   call_id: string;
   started_at: string;
   duration_seconds: number;
+  source_id: string;
   source: string;
   channel: string;
   office: string;

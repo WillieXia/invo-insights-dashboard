@@ -3,14 +3,18 @@ import pytest
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 
 
-@pytest.mark.parametrize("case", ["full", "default", "booked", "campaign_and_unattributed"])
+@pytest.mark.parametrize(
+    "case",
+    ["full", "default", "booked", "campaign_and_unattributed", "unattributed"],
+)
 def test_outcomes_rows_add_up_to_the_summary(client, truth, case):
     full = truth["full"]
     params = {
         "full": full,
         "default": {},
         "booked": {**full, "outcome": "booked"},
-        "campaign_and_unattributed": {**full, "source": [truth["campaign"]["name"], "Unattributed"]},
+        "campaign_and_unattributed": {**full, "source": [truth["campaign"]["id"], "unattributed"]},
+        "unattributed": {**full, "source": ["unattributed"]},
     }[case]
     rows = client.get("/api/outcomes-by-source", params=params).json()
     summary = client.get("/api/summary", params=params).json()
@@ -38,9 +42,11 @@ def test_summary_default_window_is_last_seven_days(client, truth):
 def test_outcomes_by_source_sums_to_total(client, truth):
     rows = client.get("/api/outcomes-by-source", params=truth["full"]).json()
     assert sum(r["total"] for r in rows) == truth["calls"]
-    unattributed = next(r for r in rows if r["source"] == "Unattributed")
+    unattributed = next(r for r in rows if r["source_id"] == "unattributed")
+    assert unattributed["source"] == "Unattributed"
     assert unattributed["total"] == truth["unattributed"]
-    assert len(rows) == truth["sources"]
+    ids = [r["source_id"] for r in rows]
+    assert len(ids) == len(set(ids)) == truth["sources"]
     for r in rows:
         assert sum(r[o] for o in OUTCOMES) == r["total"]
 
@@ -62,6 +68,8 @@ def test_invalid_params_return_400(client):
 def test_sql_injection_is_inert(client, truth):
     full = truth["full"]
     r = client.get("/api/summary", params={**full, "source": "x'; DROP TABLE calls; --"})
-    assert r.status_code == 200
-    assert r.json()["calls"] == 0
+    assert r.status_code == 400
+    unknown = client.get("/api/summary", params={**full, "source": "cmp_does_not_exist"})
+    assert unknown.status_code == 200
+    assert unknown.json()["calls"] == 0
     assert client.get("/api/summary", params=full).json()["calls"] == truth["calls"]

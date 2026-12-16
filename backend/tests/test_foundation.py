@@ -20,9 +20,11 @@ def test_health(client):
 
 def test_filter_options(client, truth):
     body = client.get("/api/filters").json()
-    assert "Unattributed" in body["sources"]
-    assert len(body["sources"]) == len(set(body["sources"])) == truth["sources"]
-    assert truth["campaign"]["name"] in body["sources"]
+    ids = [s["id"] for s in body["sources"]]
+    assert "unattributed" in ids
+    assert len(ids) == len(set(ids)) == truth["sources"]
+    campaign = truth["campaign"]
+    assert next(s for s in body["sources"] if s["id"] == campaign["id"]) == campaign
     assert "unknown" in body["outcomes"]
     assert body["max_window_days"] == 366
 
@@ -59,6 +61,8 @@ def test_window_longer_than_366_days_is_rejected():
         {"from_": "2026-10-30", "to": "2026-09-01"},
         {"from_": "2020-01-01", "to": "2026-10-30"},
         {"source": ["s"] * 21},
+        {"source": ["Search - Core Services"]},
+        {"source": ["x'; DROP TABLE calls; --"]},
     ],
 )
 def test_invalid_filters_return_400(overrides):

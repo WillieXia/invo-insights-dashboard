@@ -16,11 +16,13 @@ def test_volume_hourly_matches_summary(client):
 
 
 def test_calls_feed_filters(client, truth):
-    name = truth["campaign"]["name"]
-    params = {**truth["full"], "source": name, "outcome": "booked", "limit": 200}
+    campaign = truth["campaign"]
+    params = {**truth["full"], "source": campaign["id"], "outcome": "booked", "limit": 200}
     rows = client.get("/api/calls", params=params).json()
     assert rows
-    assert all(r["source"] == name and r["outcome"] == "booked" for r in rows)
+    assert all(
+        r["source_id"] == campaign["id"] and r["source"] == campaign["name"] and r["outcome"] == "booked" for r in rows
+    )
 
 
 def test_calls_feed_is_newest_first_and_limited(client):

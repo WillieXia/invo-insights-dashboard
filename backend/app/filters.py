@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
@@ -7,6 +8,8 @@ from .db import cursor, one
 
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 UNATTRIBUTED = "Unattributed"
+UNATTRIBUTED_ID = "unattributed"
+SOURCE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_WINDOW = timedelta(days=7)
 MAX_WINDOW = timedelta(days=366)
 MAX_SOURCES = 20
@@ -51,6 +54,9 @@ def get_filters(
         raise HTTPException(status_code=400, detail=f"unknown outcome: {bad[0]!r}")
     if len(source) > MAX_SOURCES:
         raise HTTPException(status_code=400, detail="too many sources")
+    invalid = [s for s in source if not SOURCE_ID_PATTERN.match(s)]
+    if invalid:
+        raise HTTPException(status_code=400, detail=f"invalid source id: {invalid[0]!r}")
 
     end = _parse(to, "to", True) if to else latest_call_time() + timedelta(seconds=1)
     start = _parse(from_, "from", False) if from_ else end - DEFAULT_WINDOW
