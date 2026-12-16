@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from .db import cursor
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, Filters
 
@@ -82,6 +84,63 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
         {BASE} WHERE {where}
         GROUP BY 1
         ORDER BY total DESC, source
+    """
+    with cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchall()
+
+
+def get_volume(f: Filters, granularity: str) -> list[dict]:
+    where, params = _where(f)
+    step = "1 hour" if granularity == "hour" else "1 day"
+    params.update({"gran": granularity, "step": step})
+    sql = f"""
+        WITH f AS (
+            SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
+                   c.answered AS answered,
+                   {OUTCOME_EXPR} AS outcome
+            {BASE} WHERE {where}
+        ),
+        b AS (
+            SELECT generate_series(
+                date_trunc(%(gran)s, %(start)s::timestamptz),
+                date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
+                %(step)s::interval
+            ) AS bucket
+        )
+        SELECT b.bucket,
+               count(f.bucket) AS calls,
+               count(*) FILTER (WHERE f.answered) AS answered,
+               count(*) FILTER (WHERE f.outcome = 'booked') AS booked
+        FROM b LEFT JOIN f ON f.bucket = b.bucket
+        GROUP BY b.bucket
+        ORDER BY b.bucket
+    """
+    with cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchall()
+
+
+def get_recent_calls(f: Filters, limit: int, before: datetime | None) -> list[dict]:
+    where, params = _where(f)
+    if before is not None:
+        where += " AND c.started_at < %(before)s"
+        params["before"] = before
+    params["limit"] = limit
+    sql = f"""
+        SELECT c.call_id,
+               c.started_at,
+               c.duration_seconds,
+               {SOURCE_EXPR} AS source,
+               c.marketing_channel AS channel,
+               l.name AS office,
+               {OUTCOME_EXPR} AS outcome,
+               c.answered,
+               c.revenue_usd::float8 AS revenue,
+               c.agent_id
+        {BASE} WHERE {where}
+        ORDER BY c.started_at DESC, c.call_id DESC
+        LIMIT %(limit)s
     """
     with cursor() as cur:
         cur.execute(sql, params)
