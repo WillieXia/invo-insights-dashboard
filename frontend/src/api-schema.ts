@@ -13,6 +13,41 @@ export interface CallRow {
   is_pseudo: boolean;
 }
 
+export interface DatabaseCheck {
+  ok: boolean;
+  latency_ms: number | null;
+  error: string | null;
+}
+
+export interface DiagnosticCounters {
+  requests: number;
+  failed_requests: number;
+  retries: number;
+  retries_recovered: number;
+  pool_busy: number;
+  db_unavailable: number;
+  server_error: number;
+}
+
+export interface DiagnosticEvent {
+  id: number;
+  at: string;
+  kind: "retry" | "pool_busy" | "db_unavailable" | "server_error";
+  severity: "warning" | "error";
+  path: string | null;
+  message: string;
+}
+
+export interface Diagnostics {
+  status: "ok" | "degraded" | "down";
+  checked_at: string;
+  started_at: string;
+  database: DatabaseCheck;
+  pool: PoolState;
+  counters: DiagnosticCounters;
+  events: DiagnosticEvent[];
+}
+
 export interface FilterOptions {
   sources: SourceOption[];
   outcomes: ("booked" | "qualified_lead" | "not_qualified" | "missed" | "voicemail" | "unknown")[];
@@ -24,7 +59,17 @@ export interface FilterOptions {
 }
 
 export interface Health {
-  status: string;
+  status: "ok" | "unavailable";
+  database: "ok" | "unavailable";
+  latency_ms: number | null;
+}
+
+export interface PoolState {
+  max_size: number;
+  size: number;
+  available: number;
+  waiting: number;
+  timeout_seconds: number;
 }
 
 export interface SourceOption {

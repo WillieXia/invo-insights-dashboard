@@ -7,7 +7,52 @@ Outcome = Literal["booked", "qualified_lead", "not_qualified", "missed", "voicem
 
 
 class Health(BaseModel):
-    status: str
+    status: Literal["ok", "unavailable"]
+    database: Literal["ok", "unavailable"]
+    latency_ms: float | None
+
+
+class DatabaseCheck(BaseModel):
+    ok: bool
+    latency_ms: float | None
+    error: str | None
+
+
+class PoolState(BaseModel):
+    max_size: int
+    size: int
+    available: int
+    waiting: int
+    timeout_seconds: float
+
+
+class DiagnosticCounters(BaseModel):
+    requests: int
+    failed_requests: int
+    retries: int
+    retries_recovered: int
+    pool_busy: int
+    db_unavailable: int
+    server_error: int
+
+
+class DiagnosticEvent(BaseModel):
+    id: int
+    at: datetime
+    kind: Literal["retry", "pool_busy", "db_unavailable", "server_error"]
+    severity: Literal["warning", "error"]
+    path: str | None
+    message: str
+
+
+class Diagnostics(BaseModel):
+    status: Literal["ok", "degraded", "down"]
+    checked_at: datetime
+    started_at: datetime
+    database: DatabaseCheck
+    pool: PoolState
+    counters: DiagnosticCounters
+    events: list[DiagnosticEvent]
 
 
 class SourceOption(BaseModel):
