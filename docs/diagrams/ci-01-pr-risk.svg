@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 630" width="1100" height="630" font-family="Arial, Helvetica, sans-serif"><title>Risk: Automated PR risk assessment</title><desc>Component structure and interactions for pull request 2.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><rect width="1100" height="630" fill="#ffffff"/><text x="30" y="40" font-size="22" font-weight="bold" fill="#1f2933" text-anchor="start">Risk: Automated PR risk assessment</text>
+<text x="30" y="62" font-size="13" font-weight="normal" fill="#6b7280" text-anchor="start">Component: GitHub Actions + Claude Opus 5.5 (No-Mistakes risk definitions)</text>
+<rect x="15" y="86" width="208" height="52" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="119" y="107" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">CI</text>
+<text x="119" y="122" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="middle">Quality</text>
+<text x="119" y="134" font-size="10" font-weight="normal" fill="#6b7280" text-anchor="middle">gates</text>
+<line x1="224" y1="112" x2="230" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="231" y="86" width="208" height="52" rx="8" fill="#2f6fb0" stroke="#2f6fb0" stroke-width="2"/>
+<text x="334" y="107" font-size="12" font-weight="bold" fill="#ffffff" text-anchor="middle">Risk</text>
+<text x="334" y="122" font-size="11" font-weight="normal" fill="#ffffff" text-anchor="middle">PR risk</text>
+<text x="334" y="134" font-size="10" font-weight="normal" fill="#ffffff" text-anchor="middle">assessment</text>
+<line x1="439" y1="112" x2="445" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="446" y="86" width="208" height="52" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="550" y="107" font-size="12" font-weight="bold" fill="#9aa0a6" text-anchor="middle">PR 2</text>
+<text x="550" y="122" font-size="11" font-weight="normal" fill="#9aa0a6" text-anchor="middle">API</text>
+<text x="550" y="134" font-size="10" font-weight="normal" fill="#9aa0a6" text-anchor="middle">foundation</text>
+<line x1="655" y1="112" x2="661" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="662" y="86" width="208" height="52" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="766" y="107" font-size="12" font-weight="bold" fill="#9aa0a6" text-anchor="middle">PR 3</text>
+<text x="766" y="122" font-size="11" font-weight="normal" fill="#9aa0a6" text-anchor="middle">Outcomes</text>
+<text x="766" y="134" font-size="10" font-weight="normal" fill="#9aa0a6" text-anchor="middle">API</text>
+<line x1="870" y1="112" x2="876" y2="112" stroke="#9aa0a6" stroke-width="1.5"/>
+<rect x="877" y="86" width="208" height="52" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="981" y="107" font-size="12" font-weight="bold" fill="#9aa0a6" text-anchor="middle">...</text>
+<text x="981" y="122" font-size="11" font-weight="normal" fill="#9aa0a6" text-anchor="middle">Rest of</text>
+<text x="981" y="134" font-size="10" font-weight="normal" fill="#9aa0a6" text-anchor="middle">the stack</text>
+<text x="15" y="160" font-size="11" font-weight="normal" fill="#6b7280" text-anchor="start">gray: earlier PRs   |   blue: this PR   |   dashed: later PRs</text>
+<rect x="340" y="190" width="420" height="384" rx="10" fill="#f3f7fc" stroke="#2f6fb0" stroke-width="2"/>
+<text x="550" y="214" font-size="13" font-weight="bold" fill="#2f6fb0" text-anchor="middle">This PR</text>
+<rect x="358" y="230" width="384" height="62" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="250.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">Risk assessment job</text>
+<text x="372" y="268.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">diff vs base branch, lockfiles/fixtures/images summarized</text>
+<text x="372" y="284.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">Claude returns findings + level + one-sentence rationale</text>
+<line x1="550" y1="292" x2="550" y2="314" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="358" y="316" width="384" height="62" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="336.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">PR description</text>
+<text x="372" y="354.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">## Risk tolerance section: badge, rationale, merge policy</text>
+<text x="372" y="370.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">findings table, replaced in place on every push</text>
+<line x1="550" y1="378" x2="550" y2="400" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="358" y="402" width="384" height="62" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="422.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">Labels</text>
+<text x="372" y="440.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">risk:low / risk:medium / risk:high</text>
+<text x="372" y="456.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">a new push to a high-risk PR clears risk-accepted</text>
+<line x1="550" y1="464" x2="550" y2="486" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="358" y="488" width="384" height="62" rx="6" fill="#ffffff" stroke="#2f6fb0"/>
+<text x="372" y="508.0" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">Risk gate job</text>
+<text x="372" y="526.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">fails while risk:high has no risk-accepted label</text>
+<text x="372" y="542.0" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">re-checks whenever labels change</text>
+<text x="150" y="182" font-size="11" font-weight="bold" fill="#6b7280" text-anchor="middle">Depends on</text>
+<text x="950" y="182" font-size="11" font-weight="bold" fill="#6b7280" text-anchor="middle">Used by</text>
+<rect x="30" y="360" width="240" height="43" rx="8" fill="#fafafa" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="42" y="379.5" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">Pull request push</text>
+<text x="42" y="396.5" font-size="11" font-weight="normal" fill="#4b5563" text-anchor="start">opened, synchronize, reopened, base changed</text>
+<line x1="272" y1="382" x2="338" y2="382" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="830" y="360" width="240" height="43" rx="8" fill="#fafafa" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="842" y="379.5" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">Risk gate check</text>
+<text x="842" y="396.5" font-size="11" font-weight="normal" fill="#4b5563" text-anchor="start">High blocks merge until a human accepts</text>
+<line x1="762" y1="382" x2="828" y2="382" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="30" y="606" font-size="12" font-weight="normal" fill="#374151" text-anchor="start">Low: well-bounded or cosmetic. Medium: safe to merge, follow-ups. High: needs explicit human approval.</text></svg>
