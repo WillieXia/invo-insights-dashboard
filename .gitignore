@@ -1,2 +1,6 @@
 data/
 .env
+backend/.env
+backend/.venv/
+__pycache__/
+.pytest_cache/

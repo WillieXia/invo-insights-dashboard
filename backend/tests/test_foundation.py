@@ -1,0 +1,61 @@
+from datetime import timedelta
+
+import psycopg
+import pytest
+from fastapi import HTTPException
+
+from app.db import cursor
+from app.filters import get_filters
+
+
+def resolve(**overrides):
+    args = {"from_": None, "to": None, "source": [], "outcome": []}
+    args.update(overrides)
+    return get_filters(**args)
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"status": "ok"}
+
+
+def test_filter_options(client):
+    body = client.get("/api/filters").json()
+    assert "Unattributed" in body["sources"]
+    assert len(body["sources"]) == 13
+    assert "unknown" in body["outcomes"]
+
+
+def test_default_window_is_seven_days_of_data():
+    f = resolve()
+    assert f.end - f.start == timedelta(days=7)
+
+
+def test_explicit_dates_are_inclusive_of_the_end_day():
+    f = resolve(from_="2026-09-01", to="2026-10-30")
+    assert f.start.isoformat() == "2026-09-01T00:00:00+00:00"
+    assert f.end.isoformat() == "2026-10-31T00:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"outcome": ["nope"]},
+        {"from_": "garbage"},
+        {"from_": "2026-10-30", "to": "2026-09-01"},
+        {"from_": "2020-01-01", "to": "2026-10-30"},
+        {"source": ["s"] * 21},
+    ],
+)
+def test_invalid_filters_return_400(overrides):
+    with pytest.raises(HTTPException) as error:
+        resolve(**overrides)
+    assert error.value.status_code == 400
+
+
+def test_dashboard_role_is_read_only():
+    with pytest.raises(psycopg.Error):
+        with cursor() as cur:
+            cur.execute("DELETE FROM calls")
+    with pytest.raises(psycopg.Error):
+        with cursor() as cur:
+            cur.execute("SELECT count(*) FROM raw.calls")
