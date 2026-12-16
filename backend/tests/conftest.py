@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import get_pool
+from app.db import close_pool
 from app.main import app
 
 
@@ -9,4 +9,4 @@ from app.main import app
 def client():
     with TestClient(app) as c:
         yield c
-    get_pool().close()
+    close_pool()

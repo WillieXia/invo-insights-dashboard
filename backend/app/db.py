@@ -11,17 +11,35 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 _pool: ConnectionPool | None = None
 
 
-def get_pool() -> ConnectionPool:
+def pool_settings() -> dict:
+    return {
+        "min_size": int(os.environ.get("DB_POOL_MIN", 1)),
+        "max_size": int(os.environ.get("DB_POOL_MAX", 10)),
+        "timeout": float(os.environ.get("DB_POOL_TIMEOUT", 5)),
+    }
+
+
+def open_pool() -> ConnectionPool:
     global _pool
     if _pool is None:
         _pool = ConnectionPool(
             os.environ["DATABASE_URL"],
-            min_size=1,
-            max_size=5,
+            **pool_settings(),
             kwargs={"row_factory": dict_row, "options": "-c timezone=UTC -c default_transaction_read_only=on"},
             open=True,
         )
     return _pool
+
+
+def close_pool() -> None:
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+
+
+def get_pool() -> ConnectionPool:
+    return _pool or open_pool()
 
 
 @contextmanager
