@@ -219,7 +219,7 @@ class Source:
     tracking: list[str]
     daily: float
     answer_rate: float
-    mix: tuple[float, float, float, float]
+    mix: tuple[float, ...]
     lifecycle: Lifecycle = Lifecycle()
 
 
@@ -282,7 +282,7 @@ def normalized(values: list[float]) -> tuple[float, ...]:
     return tuple(v / total for v in values)
 
 
-def answered_mix(rows: list[dict], fallback: tuple[float, ...]) -> tuple[float, float, float, float]:
+def answered_mix(rows: list[dict], fallback: tuple[float, ...]) -> tuple[float, ...]:
     counts = Counter(r["outcome"] for r in rows if r["answered"] == "true")
     if not sum(counts.values()):
         return fallback
@@ -343,7 +343,7 @@ def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict
                 tracking=[spec["tracking"]],
                 daily=spec["share"] * len(rows) / real_days,
                 answer_rate=min(0.98, global_answer * spec["answer"]),
-                mix=(mix[0], mix[1], mix[2], mix[3]),
+                mix=mix,
                 lifecycle=spec["lifecycle"],
             )
         )
