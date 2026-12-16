@@ -18,6 +18,7 @@ from .schemas import (
     Health,
     HistoryPoint,
     OfficeMetrics,
+    SourceHistoryPoint,
     SourceOutcomes,
     Summary,
     VolumePoint,
@@ -146,6 +147,16 @@ def history(
     if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
         raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
     return queries.get_history(f, granularity)
+
+
+@app.get("/api/source-history", response_model=list[SourceHistoryPoint])
+def source_history(
+    granularity: Literal["hour", "day"] = "day",
+    f: Filters = Depends(get_filters),
+) -> list[dict]:
+    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
+        raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
+    return queries.get_source_history(f, granularity)
 
 
 @app.get("/api/offices", response_model=list[OfficeMetrics])

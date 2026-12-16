@@ -1,23 +1,21 @@
-import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
 import type { Outcome, SourceOutcomes } from "../types";
 
-export function OutcomesBySource({ data }: { data: SourceOutcomes[] | null }) {
-  const [mode, setMode] = useState<"count" | "percent">("count");
+const number = new Intl.NumberFormat("en-US");
 
+function withShare(value: unknown, row: SourceOutcomes | undefined): string {
+  const count = Number(value);
+  if (!row || !row.total) return number.format(count);
+  return `${number.format(count)} (${((count / row.total) * 100).toFixed(1)}%)`;
+}
+
+export function OutcomesBySource({ data }: { data: SourceOutcomes[] | null }) {
   return (
     <section className="card" id="sources" aria-label="Call outcomes by marketing source">
       <header className="card-header">
         <h2>Outcomes by source</h2>
-        <div className="segmented" role="group" aria-label="Chart mode">
-          <button type="button" aria-pressed={mode === "count"} onClick={() => setMode("count")}>
-            Calls
-          </button>
-          <button type="button" aria-pressed={mode === "percent"} onClick={() => setMode("percent")}>
-            Share
-          </button>
-        </div>
+        <span className="muted">Hover a bar for counts and each outcome's share of that source's calls</span>
       </header>
       {data === null ? (
         <div className="skeleton chart-skeleton" />
@@ -25,21 +23,9 @@ export function OutcomesBySource({ data }: { data: SourceOutcomes[] | null }) {
         <p className="empty">No calls match these filters.</p>
       ) : (
         <ResponsiveContainer width="100%" height={Math.max(240, data.length * 30 + 60)}>
-          <BarChart
-            data={data}
-            layout="vertical"
-            stackOffset={mode === "percent" ? "expand" : "none"}
-            margin={{ top: 4, right: 8, bottom: 4, left: 0 }}
-            barCategoryGap="30%"
-          >
+          <BarChart data={data} layout="vertical" margin={{ top: 4, right: 8, bottom: 4, left: 0 }} barCategoryGap="30%">
             <CartesianGrid horizontal={false} stroke="#e3efed" />
-            <XAxis
-              type="number"
-              tickFormatter={(v: number) => (mode === "percent" ? `${Math.round(v * 100)}%` : String(v))}
-              tick={{ fontSize: 11, fill: "#5f7f7a" }}
-              axisLine={false}
-              tickLine={false}
-            />
+            <XAxis type="number" tick={{ fontSize: 11, fill: "#5f7f7a" }} axisLine={false} tickLine={false} />
             <YAxis
               type="category"
               dataKey="source"
@@ -49,7 +35,14 @@ export function OutcomesBySource({ data }: { data: SourceOutcomes[] | null }) {
               tickLine={false}
             />
             <Tooltip
-              formatter={(value, name) => [String(value), OUTCOME_LABELS[name as Outcome] ?? String(name)]}
+              formatter={(value, name, item) => [
+                withShare(value, item?.payload as SourceOutcomes | undefined),
+                OUTCOME_LABELS[name as Outcome] ?? String(name),
+              ]}
+              labelFormatter={(label, payload) => {
+                const row = payload?.[0]?.payload as SourceOutcomes | undefined;
+                return row ? `${label} · ${number.format(row.total)} calls` : String(label);
+              }}
               cursor={{ fill: "rgba(20,184,166,0.06)" }}
             />
             <Legend

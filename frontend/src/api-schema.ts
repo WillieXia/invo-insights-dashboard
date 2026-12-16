@@ -108,6 +108,16 @@ export interface PoolState {
   timeout_seconds: number;
 }
 
+export interface SourceHistoryPoint {
+  bucket: string;
+  source_id: string;
+  source: string;
+  calls: number;
+  answered: number;
+  booked: number;
+  qualified_leads: number;
+}
+
 export interface SourceOption {
   id: string;
   name: string;
@@ -148,4 +158,9 @@ export interface VolumePoint {
   calls: number;
   answered: number;
   booked: number;
+  qualified_lead: number;
+  not_qualified: number;
+  missed: number;
+  voicemail: number;
+  unknown: number;
 }

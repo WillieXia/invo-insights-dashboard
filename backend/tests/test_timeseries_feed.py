@@ -86,3 +86,25 @@ def test_invalid_params(client):
     assert client.get("/api/calls", params={"limit": 0}).status_code == 422
     assert client.get("/api/volume", params={"granularity": "week"}).status_code == 422
     assert client.get("/api/calls", params={"from": "garbage"}).status_code == 400
+
+
+def test_volume_outcomes_partition_each_bucket(client, truth):
+    outcomes = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
+    for granularity in ("day", "hour"):
+        points = client.get("/api/volume", params={"granularity": granularity}).json()
+        assert points
+        assert all(sum(p[o] for o in outcomes) == p["calls"] for p in points)
+
+
+def test_source_history_splits_each_bucket_by_source(client, truth):
+    for granularity in ("day", "hour"):
+        rows = client.get("/api/source-history", params={"granularity": granularity}).json()
+        volume = client.get("/api/volume", params={"granularity": granularity}).json()
+        sources = client.get("/api/outcomes-by-source").json()
+        assert len(rows) == len(volume) * len(sources)
+        for point in volume:
+            same = [r for r in rows if r["bucket"] == point["bucket"]]
+            assert sum(r["calls"] for r in same) == point["calls"]
+            assert sum(r["answered"] for r in same) == point["answered"]
+            assert sum(r["booked"] for r in same) == point["booked"]
+            assert sum(r["qualified_leads"] for r in same) == point["qualified_lead"]

@@ -4,6 +4,7 @@ export type {
   FilterOptions,
   LocationOption,
   OfficeMetrics,
+  SourceHistoryPoint,
   SourceOption,
   SourceOutcomes,
   Summary,

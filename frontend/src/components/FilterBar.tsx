@@ -1,12 +1,15 @@
 import { useEffect, useRef } from "react";
 import { shiftDate, shiftMonths } from "../period";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
-import type { Filters, LoadedOptions, Outcome, RangeKey } from "../types";
+import type { Filters, Granularity, LoadedOptions, Outcome, RangeKey } from "../types";
 
 interface Props {
   options: LoadedOptions;
   filters: Filters;
   onChange: (next: Filters) => void;
+  granularity: Granularity;
+  hourlyAllowed: boolean;
+  onGranularityChange: (g: Granularity) => void;
 }
 
 type PresetKey = Exclude<RangeKey, "custom">;
@@ -71,7 +74,7 @@ function Icon({ name }: { name: "calendar" | "source" | "office" | "outcome" }) 
   );
 }
 
-export function FilterBar({ options, filters, onChange }: Props) {
+export function FilterBar({ options, filters, onChange, granularity, hourlyAllowed, onGranularityChange }: Props) {
   const root = useRef<HTMLElement>(null);
   const resolved = resolveFilters(options, filters);
   const filtered = filters.sources.length > 0 || filters.locations.length > 0 || filters.outcomes.length > 0;
@@ -236,6 +239,20 @@ export function FilterBar({ options, filters, onChange }: Props) {
           </div>
         </div>
       </details>
+      <div className="segmented pill-segmented" role="group" aria-label="Chart granularity">
+        <button
+          type="button"
+          aria-pressed={granularity === "hour"}
+          disabled={!hourlyAllowed}
+          title={hourlyAllowed ? "Show charts by hour" : "Hourly view is available for ranges up to 31 days"}
+          onClick={() => onGranularityChange("hour")}
+        >
+          Hourly
+        </button>
+        <button type="button" aria-pressed={granularity === "day"} onClick={() => onGranularityChange("day")}>
+          Daily
+        </button>
+      </div>
       {options.has_pseudo && (
         <label className="pill switch">
           <input

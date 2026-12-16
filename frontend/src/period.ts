@@ -60,11 +60,20 @@ export function delta(current: number, prior: number, kind: DeltaKind): Delta | 
   return { text: `${sign}${Math.abs(rounded).toFixed(1)}${unit}`, direction };
 }
 
-export type DeltaKey = "calls" | "answer_rate" | "booked" | "qualified_leads" | "revenue";
+export type DeltaKey =
+  | "calls"
+  | "answered"
+  | "answer_rate"
+  | "booked"
+  | "booking_rate"
+  | "qualified_leads"
+  | "revenue";
 
 const KINDS: Record<DeltaKey, DeltaKind> = {
   calls: "percent",
+  answered: "percent",
   answer_rate: "points",
+  booking_rate: "points",
   booked: "percent",
   qualified_leads: "percent",
   revenue: "percent",

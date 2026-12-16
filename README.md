@@ -3,13 +3,14 @@
 Inbound call insights for a marketing manager: which marketing sources bring in the calls that matter, how calls turn out, and how volume moves over time. Postgres 18, FastAPI and React, running locally.
 
 ## What the dashboard shows
-- **Headline:** booked revenue, booked revenue per call (hover shows the formula) and the top five sources with ROAS.
-- **Headline numbers:** calls, answer rate, bookings and qualified leads. Each one is compared with the same number of days just before the range (for example, "vs prior 7 days"). When the range ends on the latest, partial day, both windows stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. If the prior window starts before the loaded data, the card shows "No prior data"
-- **Outcomes by marketing source:** booked, qualified lead, not qualified, missed, voicemail and unknown per campaign, as counts or shares, plus an outcome-mix donut
-- **Call volume over time:** daily for any range, hourly for ranges up to 31 days
+- **Headline:** booked revenue, booked revenue per call (with a hover showing the formula), and the top five sources with ROAS.
+- **Call funnel:** calls received → answered → booked or qualified, not booked. Click a step to see its history split by source. Each step is compared with the same number of days just before the range (for example, "vs prior 7 days"). When the range ends on the latest, partial day, both windows stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. If the prior window starts before the loaded data, the card shows "No prior data"
+- **Calls by outcome:** calls per day or hour with one line per outcome; the legend shows each outcome's share and count
 - **Ad spend & return:** estimated ad spend, ad cost per lead call, ad cost per booking and ROAS, each with prior-period change and a click-to-expand history
 - **Return by source:** spend, revenue, ROAS and costs per source, with hover definitions
+- **Outcomes by marketing source:** outcome counts per campaign; hover shows each outcome's share of that source
 - **Offices map:** office pins on a US map sized by revenue; hover for revenue, spend, ROAS, cost per booking, calls, answer and booking rates and agents
+- **Hourly / daily toggle:** next to the filters; hourly is available for ranges up to 31 days and applies to every time chart
 - **Recent calls feed:** time, source, office, outcome, duration and revenue, with "Load more" paging
 - **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source, office and outcome. The filters are kept in the URL, so a view can be shared
 - **Refresh:** automatic every hour, plus a Refresh button
@@ -48,8 +49,9 @@ If any step fails, the whole load rolls back and the previous data stays. `data/
 | `GET /api/filters` | sources, offices, outcomes, first and last call, maximum range, where real data starts, whether pseudo data exists |
 | `GET /api/summary` | calls, answered, answer rate, bookings, qualified leads, booking rate, revenue, revenue per call |
 | `GET /api/outcomes-by-source` | outcome counts, revenue and estimated ad spend per marketing source; spend ignores the outcome filter, so a paid source with no matching calls is still listed with zero counts |
-| `GET /api/volume?granularity=day\|hour` | calls, answered and bookings per bucket; hourly is limited to 31 days |
+| `GET /api/volume?granularity=day\|hour` | calls, answered and each outcome's count per bucket; hourly is limited to 31 days |
 | `GET /api/history?granularity=day\|hour` | per-bucket calls, outcomes, revenue, paid calls, paid bookings, paid revenue and estimated spend |
+| `GET /api/source-history?granularity=day\|hour` | per-bucket calls, answered, booked and qualified leads for each source |
 | `GET /api/offices` | per-office calls, answered, booked, qualified, missed, revenue, allocated spend and agents |
 | `GET /api/calls?limit=&before=&before_id=` | recent calls, newest first; page with the last row's `started_at` and `call_id` |
 
