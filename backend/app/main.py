@@ -1,0 +1,54 @@
+from datetime import datetime
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from . import queries
+from .filters import Filters, get_filters
+
+app = FastAPI(title="INVO Insights API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/api/filters")
+def filter_options() -> dict:
+    return queries.get_filter_options()
+
+
+@app.get("/api/summary")
+def summary(f: Filters = Depends(get_filters)) -> dict:
+    return queries.get_summary(f)
+
+
+@app.get("/api/outcomes-by-source")
+def outcomes_by_source(f: Filters = Depends(get_filters)) -> list[dict]:
+    return queries.get_outcomes_by_source(f)
+
+
+@app.get("/api/volume")
+def volume(
+    granularity: Literal["hour", "day"] = "day",
+    f: Filters = Depends(get_filters),
+) -> list[dict]:
+    return queries.get_volume(f, granularity)
+
+
+@app.get("/api/calls")
+def calls(
+    limit: int = Query(50, ge=1, le=200),
+    before: datetime | None = None,
+    f: Filters = Depends(get_filters),
+) -> list[dict]:
+    return queries.get_recent_calls(f, limit, before)
