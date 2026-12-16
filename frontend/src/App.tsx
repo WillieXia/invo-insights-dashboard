@@ -33,7 +33,7 @@ interface Snapshot {
   filters: Filters;
   windows: ComparisonWindows | null;
 }
-const HOURLY_MAX_DAYS = 7;
+const HOURLY_MAX_DAYS = 31;
 
 type Tab = "dashboard" | "diagnostics";
 

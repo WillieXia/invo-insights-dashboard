@@ -53,7 +53,7 @@ export function VolumeChart({ data, granularity, hourlyAllowed, onGranularityCha
             type="button"
             aria-pressed={granularity === "hour"}
             disabled={!hourlyAllowed}
-            title={hourlyAllowed ? undefined : "Hourly view is available for ranges up to 7 days"}
+            title={hourlyAllowed ? undefined : "Hourly view is available for ranges up to 31 days"}
             onClick={() => onGranularityChange("hour")}
           >
             Hourly

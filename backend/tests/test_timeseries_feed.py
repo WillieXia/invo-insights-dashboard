@@ -15,14 +15,14 @@ def test_volume_hourly_matches_summary(client):
     assert sum(h["calls"] for h in hours) == client.get("/api/summary").json()["calls"]
 
 
-def test_hourly_is_limited_to_seven_days(client, truth):
-    seven = {"from": "2026-09-01", "to": "2026-09-07", "granularity": "hour"}
-    ok = client.get("/api/volume", params=seven)
+def test_hourly_is_limited_to_31_days(client, truth):
+    limit = {"from": "2026-09-01", "to": "2026-10-01", "granularity": "hour"}
+    ok = client.get("/api/volume", params=limit)
     assert ok.status_code == 200
-    assert len(ok.json()) == 7 * 24
-    eight = client.get("/api/volume", params={**seven, "to": "2026-09-08"})
-    assert eight.status_code == 400
-    assert "7 days" in eight.json()["detail"]
+    assert len(ok.json()) == 31 * 24
+    over = client.get("/api/volume", params={**limit, "to": "2026-10-02"})
+    assert over.status_code == 400
+    assert "31 days" in over.json()["detail"]
     assert client.get("/api/volume", params={**truth["full"], "granularity": "day"}).status_code == 200
 
 
