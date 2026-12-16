@@ -43,7 +43,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Hygiene checker self-test
+      - name: Install CI script dependencies
+        run: pip install -r scripts/ci/requirements.txt
+      - name: CI script self-tests
         working-directory: scripts/ci
         run: python -m unittest -v
       - name: No committed data, secrets, or code comments
@@ -173,13 +175,14 @@ jobs:
           cache: pip
           cache-dependency-path: |
             backend/requirements.txt
+            scripts/ci/requirements.txt
             .github/workflows/ci.yml
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
       - name: Install tools
         run: |
-          pip install "ruff==$RUFF_VERSION" "pip-audit==$PIP_AUDIT_VERSION"
+          pip install "ruff==$RUFF_VERSION" "pip-audit==$PIP_AUDIT_VERSION" -r scripts/ci/requirements.txt
           if [ -f backend/requirements.txt ]; then pip install -r backend/requirements.txt; fi
       - name: Ruff lint
         run: ruff check --output-format=github .
@@ -188,8 +191,9 @@ jobs:
       - name: Pyright
         run: npx --yes "pyright@$PYRIGHT_VERSION" --pythonpath "$(which python)"
       - name: Dependency vulnerabilities
-        if: needs.detect.outputs.backend == 'true'
-        run: pip-audit -r backend/requirements.txt
+        run: |
+          pip-audit -r scripts/ci/requirements.txt
+          if [ -f backend/requirements.txt ]; then pip-audit -r backend/requirements.txt; fi
 
   frontend:
     name: Frontend lint, types, build, tests, and audit
