@@ -50,30 +50,33 @@ def _where(f: Filters) -> tuple[sql.Composable, dict]:
     return sql.SQL(" AND ").join(clauses), params
 
 
-SPANS = sql.SQL(
-    "SELECT c.campaign_id, count(*) AS calls, "
-    "max(c.started_at)::date - min(c.started_at)::date + 1 AS days, "
+SPEND_BASE = sql.SQL(
+    "SELECT c.location_id, c.campaign_id, count(*) AS calls, "
     "min(c.started_at)::date AS first_day, max(c.started_at)::date AS last_day "
-    "FROM calls c WHERE {where} AND c.campaign_id IS NOT NULL GROUP BY 1"
-)
-PICKED = sql.SQL(
-    "SELECT c.location_id, c.campaign_id, count(*) AS calls "
     "FROM calls c WHERE {where} AND c.campaign_id IS NOT NULL GROUP BY 1, 2"
+)
+SPANS = sql.SQL(
+    "SELECT campaign_id, sum(calls) AS calls, max(last_day) - min(first_day) + 1 AS days, "
+    "min(first_day) AS first_day, max(last_day) AS last_day FROM spend_base GROUP BY 1"
 )
 
 
 def _spend_ctes(f: Filters) -> tuple[sql.Composable, dict]:
-    span_where, span_params = _where(replace(f, outcomes=(), locations=()))
-    picked_where, picked_params = _where(replace(f, outcomes=()))
+    where, params = _where(replace(f, outcomes=(), locations=()))
+    picked = sql.SQL("TRUE")
+    if f.locations:
+        picked = sql.SQL("location_id = ANY(%(location_ids)s)")
+        params["location_ids"] = list(f.locations)
     ctes = sql.SQL(
-        "spans AS ({spans}), picked AS ({picked}), "
+        "spend_base AS ({base}), spans AS ({spans}), "
+        "picked AS (SELECT location_id, campaign_id, calls FROM spend_base WHERE {picked}), "
         "allocated AS ("
         "SELECT p.location_id, p.campaign_id, "
         "(cm.daily_budget_usd * s.days * p.calls / s.calls)::float8 AS spend "
         "FROM picked p JOIN spans s ON s.campaign_id = p.campaign_id "
         "JOIN campaigns cm ON cm.campaign_id = p.campaign_id)"
-    ).format(spans=SPANS.format(where=span_where), picked=PICKED.format(where=picked_where))
-    return ctes, {**span_params, **picked_params}
+    ).format(base=SPEND_BASE.format(where=where), spans=SPANS, picked=picked)
+    return ctes, params
 
 
 def _outcome_count(outcome: str) -> sql.Composable:

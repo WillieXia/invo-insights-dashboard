@@ -241,7 +241,7 @@ export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid
                   >
                     <span className="office-name">{o.name}</span>
                     <span className="office-revenue">{formatUsd(o.revenue)}</span>
-                    <span className="office-roas">{formatRoas(m.roas)} ROAS</span>
+                    <span className="office-roas">{o.spend > 0 ? `${formatRoas(m.roas)} ROAS` : "no spend"}</span>
                   </button>
                 </li>
               );

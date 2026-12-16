@@ -47,7 +47,7 @@ If any step fails, the whole load rolls back and the previous data stays. `data/
 | `GET /api/diagnostics` | status, database check, pool state, counters and recent events |
 | `GET /api/filters` | sources, offices, outcomes, first and last call, maximum range, where real data starts, whether pseudo data exists |
 | `GET /api/summary` | calls, answered, answer rate, bookings, qualified leads, booking rate, revenue, revenue per call |
-| `GET /api/outcomes-by-source` | outcome counts, revenue and estimated ad spend per marketing source |
+| `GET /api/outcomes-by-source` | outcome counts, revenue and estimated ad spend per marketing source; spend ignores the outcome filter, so a paid source with no matching calls is still listed with zero counts |
 | `GET /api/volume?granularity=day\|hour` | calls, answered and bookings per bucket; hourly is limited to 31 days |
 | `GET /api/history?granularity=day\|hour` | per-bucket calls, outcomes, revenue, paid calls, paid bookings, paid revenue and estimated spend |
 | `GET /api/offices` | per-office calls, answered, booked, qualified, missed, revenue, allocated spend and agents |

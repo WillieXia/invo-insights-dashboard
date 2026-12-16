@@ -103,8 +103,8 @@ export default function App() {
   );
   const [summary, setSummary] = useState<KpiSummary | null>(null);
   const [bySource, setBySource] = useState<SourceOutcomes[] | null>(null);
-  const [history, setHistory] = useState<{ granularity: Granularity; points: HistoryPoint[] } | null>(null);
-  const [offices, setOffices] = useState<OfficeMetrics[] | null>(null);
+  const [history, setHistory] = useState<{ key: string; points: HistoryPoint[] } | null>(null);
+  const [offices, setOffices] = useState<{ key: string; rows: OfficeMetrics[] } | null>(null);
   const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -193,11 +193,14 @@ export default function App() {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
+    const key = JSON.stringify(current);
     api
       .offices({ ...current, to: span.currentTo }, controller.signal)
-      .then(setOffices)
+      .then((rows) => setOffices({ key, rows }))
       .catch((e: Error) => {
-        if (e.name !== "AbortError") setError(e.message);
+        if (e.name === "AbortError") return;
+        setOffices(null);
+        setError(e.message);
       });
     return () => controller.abort();
   }, [settled]);
@@ -206,12 +209,14 @@ export default function App() {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
-    const granularity = volumeGranularity;
+    const key = JSON.stringify([current, volumeGranularity]);
     api
-      .history({ ...current, to: span.currentTo }, granularity, controller.signal)
-      .then((points) => setHistory({ granularity, points }))
+      .history({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
+      .then((points) => setHistory({ key, points }))
       .catch((e: Error) => {
-        if (e.name !== "AbortError") setError(e.message);
+        if (e.name === "AbortError") return;
+        setHistory(null);
+        setError(e.message);
       });
     return () => controller.abort();
   }, [settled, volumeGranularity]);
@@ -266,7 +271,8 @@ export default function App() {
   const paired = summary && summaryFor === settled && priorResult?.for === settled ? priorResult.result : null;
   const comparison = summary && paired ? compareSummaries(summary, paired) : null;
   const compareLabel = windows?.prior?.label ?? null;
-  const historyPoints = history && history.granularity === volumeGranularity ? history.points : null;
+  const historyPoints = history && history.key === JSON.stringify([requested, volumeGranularity]) ? history.points : null;
+  const officeRows = offices && offices.key === JSON.stringify(requested) ? offices.rows : null;
   const valid = useMemo(() => validity(requested?.outcomes ?? []), [requested]);
   const spend = useMemo(() => (bySource ? spendMetrics(paidTotals(bySource), valid) : null), [bySource, valid]);
   const priorSpend = paired?.status === "ok" ? spendMetrics(paidTotals(paired.rows), valid) : null;
@@ -405,7 +411,7 @@ export default function App() {
           />
           <ReturnBySource data={bySource} valid={valid} />
           <OutcomesBySource data={bySource && bySource.filter((s) => s.total > 0)} />
-          <OfficeMap data={offices} valid={valid} />
+          <OfficeMap data={officeRows} valid={valid} />
           {requested && requested.from && requested.to && <CallFeed filters={requested} />}
         </main>
       )}
