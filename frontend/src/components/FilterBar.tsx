@@ -128,13 +128,13 @@ export function FilterBar({ options, filters, onChange, onRefresh, lastUpdated, 
           </summary>
           <div className="dropdown-panel">
             {options.sources.map((s) => (
-              <label key={s} className="check">
+              <label key={s.id} className="check">
                 <input
                   type="checkbox"
-                  checked={filters.sources.includes(s)}
-                  onChange={() => onChange({ ...filters, sources: toggle(filters.sources, s) })}
+                  checked={filters.sources.includes(s.id)}
+                  onChange={() => onChange({ ...filters, sources: toggle(filters.sources, s.id) })}
                 />
-                {s}
+                {s.name}
               </label>
             ))}
           </div>

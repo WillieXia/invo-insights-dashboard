@@ -3,10 +3,11 @@ from datetime import datetime
 from psycopg import sql
 
 from .db import cursor, one
-from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, Filters
+from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, UNATTRIBUTED_ID, Filters
 
 OUTCOME_EXPR = sql.SQL("COALESCE(c.outcome, CASE WHEN c.answered THEN 'unknown' ELSE 'missed' END)")
 SOURCE_EXPR = sql.SQL("COALESCE(cm.name, {})").format(sql.Literal(UNATTRIBUTED))
+SOURCE_ID_EXPR = sql.SQL("COALESCE(c.campaign_id, {})").format(sql.Literal(UNATTRIBUTED_ID))
 BASE = sql.SQL(
     "FROM calls c "
     "LEFT JOIN campaigns cm ON cm.campaign_id = c.campaign_id "
@@ -18,8 +19,14 @@ def _where(f: Filters) -> tuple[sql.Composable, dict]:
     clauses: list[sql.Composable] = [sql.SQL("c.started_at >= %(start)s"), sql.SQL("c.started_at < %(end)s")]
     params: dict = {"start": f.start, "end": f.end}
     if f.sources:
-        clauses.append(sql.SQL("{} = ANY(%(sources)s)").format(SOURCE_EXPR))
-        params["sources"] = list(f.sources)
+        ids = [s for s in f.sources if s != UNATTRIBUTED_ID]
+        matches: list[sql.Composable] = []
+        if ids:
+            matches.append(sql.SQL("c.campaign_id = ANY(%(source_ids)s)"))
+            params["source_ids"] = ids
+        if UNATTRIBUTED_ID in f.sources:
+            matches.append(sql.SQL("c.campaign_id IS NULL"))
+        clauses.append(sql.SQL("({})").format(sql.SQL(" OR ").join(matches)))
     if f.outcomes:
         clauses.append(sql.SQL("{} = ANY(%(outcomes)s)").format(OUTCOME_EXPR))
         params["outcomes"] = list(f.outcomes)
@@ -38,8 +45,15 @@ def _rate(part: int, whole: int) -> float:
 
 def get_filter_options() -> dict:
     with cursor() as cur:
-        cur.execute(sql.SQL("SELECT DISTINCT {} AS source {} ORDER BY 1").format(SOURCE_EXPR, BASE))
-        sources = [r["source"] for r in cur.fetchall()]
+        cur.execute(
+            sql.SQL(
+                "SELECT campaign_id AS id, name, channel FROM campaigns "
+                "UNION ALL "
+                "SELECT {id}, {name}, 'unattributed' WHERE EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL) "
+                "ORDER BY name"
+            ).format(id=sql.Literal(UNATTRIBUTED_ID), name=sql.Literal(UNATTRIBUTED))
+        )
+        sources = cur.fetchall()
         cur.execute("SELECT min(started_at) AS min_date, max(started_at) AS max_date FROM calls")
         bounds = one(cur)
     return {
@@ -84,7 +98,8 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
     where, params = _where(f)
     query = sql.SQL(
         """
-        SELECT {source} AS source,
+        SELECT {source_id} AS source_id,
+               COALESCE(max(cm.name), {unattributed}) AS source,
                COALESCE(max(cm.channel), 'unattributed') AS channel,
                count(*) AS total,
                count(*) FILTER (WHERE c.answered) AS answered,
@@ -95,7 +110,8 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
         ORDER BY total DESC, source
         """
     ).format(
-        source=SOURCE_EXPR,
+        source_id=SOURCE_ID_EXPR,
+        unattributed=sql.Literal(UNATTRIBUTED),
         counts=sql.SQL(", ").join(_outcome_count(o) for o in OUTCOMES),
         base=BASE,
         where=where,
@@ -152,6 +168,7 @@ def get_recent_calls(f: Filters, limit: int, before: datetime | None, before_id:
         SELECT c.call_id,
                c.started_at,
                c.duration_seconds,
+               {source_id} AS source_id,
                {source} AS source,
                c.marketing_channel AS channel,
                l.name AS office,
@@ -163,7 +180,7 @@ def get_recent_calls(f: Filters, limit: int, before: datetime | None, before_id:
         ORDER BY c.started_at DESC, c.call_id DESC
         LIMIT %(limit)s
         """
-    ).format(source=SOURCE_EXPR, outcome=OUTCOME_EXPR, base=BASE, where=where)
+    ).format(source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, outcome=OUTCOME_EXPR, base=BASE, where=where)
     with cursor() as cur:
         cur.execute(query, params)
         return cur.fetchall()

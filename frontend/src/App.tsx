@@ -7,7 +7,7 @@ import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
-import { OUTCOMES, RANGE_KEYS } from "./types";
+import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN } from "./types";
 import type {
   FilterOptions,
   Filters,
@@ -36,7 +36,7 @@ function readFilters(): Filters {
     range,
     from,
     to,
-    sources: p.getAll("source"),
+    sources: p.getAll("source").filter((s) => SOURCE_ID_PATTERN.test(s)),
     outcomes: p.getAll("outcome").filter((o): o is Outcome => (OUTCOMES as readonly string[]).includes(o)),
   };
 }
