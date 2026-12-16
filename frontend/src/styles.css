@@ -124,6 +124,22 @@ input:focus-visible {
   color: var(--muted);
 }
 
+.select {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .date-field input {
   font: inherit;
   font-size: 13px;

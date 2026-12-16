@@ -23,7 +23,7 @@ def test_filter_options(client):
     assert "Unattributed" in body["sources"]
     assert len(body["sources"]) == 13
     assert "unknown" in body["outcomes"]
-    assert body["max_window_days"] == 90
+    assert body["max_window_days"] == 366
 
 
 def test_default_window_is_seven_days_of_data():
@@ -35,6 +35,19 @@ def test_explicit_dates_are_inclusive_of_the_end_day():
     f = resolve(from_="2026-09-01", to="2026-10-30")
     assert f.start.isoformat() == "2026-09-01T00:00:00+00:00"
     assert f.end.isoformat() == "2026-10-31T00:00:00+00:00"
+
+
+def test_one_year_window_is_allowed():
+    f = resolve(from_="2025-10-31", to="2026-10-30")
+    assert f.end - f.start == timedelta(days=365)
+    leap = resolve(from_="2027-03-01", to="2028-02-29")
+    assert leap.end - leap.start == timedelta(days=366)
+
+
+def test_window_longer_than_366_days_is_rejected():
+    with pytest.raises(HTTPException) as error:
+        resolve(from_="2025-10-29", to="2026-10-30")
+    assert error.value.status_code == 400
 
 
 @pytest.mark.parametrize(

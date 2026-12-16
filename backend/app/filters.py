@@ -8,7 +8,7 @@ from .db import cursor
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 UNATTRIBUTED = "Unattributed"
 DEFAULT_WINDOW = timedelta(days=7)
-MAX_WINDOW = timedelta(days=90)
+MAX_WINDOW = timedelta(days=366)
 MAX_SOURCES = 20
 
 
