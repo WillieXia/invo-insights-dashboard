@@ -7,7 +7,7 @@ import { KpiStrip } from "./components/KpiStrip";
 import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
-import { compareSummaries, priorRange } from "./period";
+import { compareSummaries, comparisonWindows } from "./period";
 import type { PriorResult } from "./period";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
@@ -92,10 +92,15 @@ export default function App() {
   const hourlyAllowed = !requested || !requested.from || !requested.to || spanDays(requested.from, requested.to) <= HOURLY_MAX_DAYS;
   const volumeGranularity: Granularity = hourlyAllowed ? granularity : "day";
   const earliest = loaded?.min_date ?? null;
-  const prior = useMemo(
-    () => (requested && earliest ? priorRange(requested.range, requested.from, requested.to, earliest) : null),
-    [requested, earliest],
+  const latest = loaded?.max_date;
+  const windows = useMemo(
+    () =>
+      requested && earliest
+        ? comparisonWindows(requested.from, requested.to, earliest, latest)
+        : null,
+    [requested, earliest, latest],
   );
+  const prior = windows?.prior ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -127,12 +132,12 @@ export default function App() {
   }, [filters, granularity]);
 
   useEffect(() => {
-    if (!requested || !requested.from || !requested.to) return;
+    if (!requested || !requested.from || !requested.to || !windows) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
     api
-      .outcomesBySource(requested, controller.signal)
+      .outcomesBySource({ ...requested, to: windows.currentTo }, controller.signal)
       .then((b) => {
         setSummary(summarize(b));
         setSummaryFor(requested);
@@ -146,7 +151,7 @@ export default function App() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [requested]);
+  }, [requested, windows]);
 
   useEffect(() => {
     if (!requested || !requested.from || !requested.to) return;
