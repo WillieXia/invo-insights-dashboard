@@ -13,7 +13,7 @@ FORBIDDEN = [
     (re.compile(r"(^|/)\.env\.(?!example$)[^/]+$"), "environment file"),
     (re.compile(r"\.(pem|key|p12|pfx)$"), "private key"),
     (re.compile(r"(^|/)id_(rsa|ed25519)$"), "private key"),
-    (re.compile(r"^(?!fixtures/).*\.csv$"), "CSV outside fixtures/"),
+    (re.compile(r"\.csv$"), "CSV file (fixtures are generated in CI)"),
     (re.compile(r"(^|/)node_modules/"), "dependency directory"),
     (re.compile(r"(^|/)\.venv/"), "virtual environment"),
     (re.compile(r"(^|/)__pycache__/|\.pyc$"), "Python bytecode"),

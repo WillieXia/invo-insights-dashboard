@@ -88,9 +88,10 @@ jobs:
           CREATE ROLE pipeline_role LOGIN PASSWORD :'pipeline';
           CREATE ROLE dashboard_role LOGIN PASSWORD :'dashboard';
           SQL
-      - name: Load synthetic fixture twice to prove the load is repeatable
+      - name: Generate the synthetic fixture and load it twice to prove the load is repeatable
         shell: pwsh
         run: |
+          python3 scripts/gen_fixture.py
           New-Item -ItemType Directory -Force data | Out-Null
           Copy-Item fixtures/*.csv data/
           @(

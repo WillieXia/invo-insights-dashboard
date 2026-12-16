@@ -31,6 +31,7 @@ class ForbiddenFiles(unittest.TestCase):
     def test_blocks_data_and_secrets(self):
         for path in [
             "data/calls.csv",
+            "fixtures/calls.csv",
             ".env",
             "backend/.env",
             ".env.local",
@@ -41,7 +42,7 @@ class ForbiddenFiles(unittest.TestCase):
             self.assertTrue(blocked(path), path)
 
     def test_allows_fixtures_and_examples(self):
-        for path in ["fixtures/calls.csv", ".env.example", "backend/.env.example", "sql/01_schema.sql"]:
+        for path in [".env.example", "backend/.env.example", "sql/01_schema.sql"]:
             self.assertFalse(blocked(path), path)
 
 
