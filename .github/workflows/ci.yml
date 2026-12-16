@@ -27,7 +27,7 @@ jobs:
       backend: ${{ steps.scan.outputs.backend }}
       frontend: ${{ steps.scan.outputs.frontend }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: scan
         run: |
           echo "backend=$([ -f backend/requirements.txt ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -37,10 +37,10 @@ jobs:
     name: Repo hygiene
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install CI script dependencies
@@ -54,7 +54,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: git diff --check "origin/${{ github.base_ref }}...HEAD"
       - name: Secret scan
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -83,7 +83,7 @@ jobs:
       PIPELINE_PASSWORD: ci-pipeline
       DASHBOARD_PASSWORD: ci-dashboard
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Create login roles
         run: |
           psql -v ON_ERROR_STOP=1 -d postgres -v pipeline="$PIPELINE_PASSWORD" -v dashboard="$DASHBOARD_PASSWORD" <<'SQL'
@@ -146,7 +146,7 @@ jobs:
           psql -tA -c "SELECT count(*) FROM calls" > /dev/null
           ! psql -tA -c "SELECT 1 FROM raw.calls LIMIT 1" 2>/dev/null
           ! psql -tA -c "DELETE FROM calls" 2>/dev/null
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: needs.detect.outputs.backend == 'true'
         with:
           python-version: "3.12"
@@ -168,8 +168,8 @@ jobs:
     runs-on: ubuntu-24.04
     needs: detect
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -177,7 +177,7 @@ jobs:
             backend/requirements.txt
             scripts/ci/requirements.txt
             .github/workflows/ci.yml
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
       - name: Install tools
@@ -201,8 +201,8 @@ jobs:
     needs: detect
     if: needs.detect.outputs.frontend == 'true'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
