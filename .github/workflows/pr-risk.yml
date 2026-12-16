@@ -41,7 +41,13 @@ jobs:
           gh label create risk:low --color 2da44e --description "Well-bounded or cosmetic change" --force
           gh label create risk:medium --color d29922 --description "Safe to merge, follow-ups suggested" --force
           gh label create risk:high --color cf222e --description "Needs explicit human approval" --force
+          gh label create risk:failed --color 6e7781 --description "The last risk assessment failed" --force
           gh label create risk-accepted --color 8250df --description "A human approved a high-risk change" --force
+      - name: Clear any earlier approval before reviewing new code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label risk-accepted
       - name: Assess with Claude
         id: assess
         env:
@@ -61,12 +67,22 @@ jobs:
           ASSESS_RESULT: ${{ needs.assess.result }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           if [ "$ASSESS_RESULT" = "failure" ] || [ "$ASSESS_RESULT" = "cancelled" ]; then
             echo "::error::The risk assessment did not finish. Re-run the PR risk workflow."
             exit 1
           fi
           labels=",$(gh pr view "$PR" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")'),"
+          if [ "$FROM_FORK" = "true" ]; then
+            case "$labels" in
+              *,risk-accepted,*) echo "Fork PR, accepted by a human."; exit 0 ;;
+              *) echo "::error::Fork PRs are not assessed automatically. A maintainer must review and add risk-accepted."; exit 1 ;;
+            esac
+          fi
+          case "$labels" in
+            *,risk:failed,*) echo "::error::The last assessment failed."; exit 1 ;;
+          esac
           case "$labels" in
             *,risk:high,*)
               case "$labels" in
