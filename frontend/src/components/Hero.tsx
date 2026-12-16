@@ -11,13 +11,14 @@ interface Props {
   summary: KpiSummary | null;
   delta: Delta | null | undefined;
   label: string | null;
+  emptyText: string;
   rangeLabel: string;
   dates: string;
   volume: VolumePoint[] | null;
   children: ReactNode;
 }
 
-export function Hero({ summary, delta, label, rangeLabel, dates, volume, children }: Props) {
+export function Hero({ summary, delta, label, emptyText, rangeLabel, dates, volume, children }: Props) {
   return (
     <section className="hero" aria-label="Booked revenue">
       <div className="hero-bubble hero-bubble-a" aria-hidden="true" />
@@ -26,7 +27,7 @@ export function Hero({ summary, delta, label, rangeLabel, dates, volume, childre
         <div className="hero-eyebrow">Booked revenue · {rangeLabel}</div>
         <div className="hero-value">{summary ? money.format(summary.revenue) : "—"}</div>
         <div className="hero-meta">
-          <DeltaBadge delta={delta} label={label} variant="hero" showLabel />
+          <DeltaBadge delta={delta} label={label} emptyText={emptyText} variant="hero" showLabel />
           {summary && <span>{money2.format(summary.revenue_per_call)} per call</span>}
         </div>
         <p className="hero-sub">{dates}</p>

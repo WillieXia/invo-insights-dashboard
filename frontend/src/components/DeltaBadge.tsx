@@ -5,14 +5,15 @@ const ARROWS = { up: "▲", down: "▼", flat: "■" } as const;
 interface Props {
   delta: Delta | null | undefined;
   label: string | null;
+  emptyText: string;
   variant?: "plain" | "hero";
   showLabel?: boolean;
 }
 
-export function DeltaBadge({ delta, label, variant = "plain", showLabel = false }: Props) {
+export function DeltaBadge({ delta, label, emptyText, variant = "plain", showLabel = false }: Props) {
   if (delta === undefined) return null;
   if (delta === null || label === null) {
-    return <span className={`delta delta-${variant} delta-none`}>No prior data</span>;
+    return <span className={`delta delta-${variant} delta-none`}>{emptyText}</span>;
   }
   return (
     <span className={`delta delta-${variant} delta-${delta.direction}`} title={`${delta.text} ${label}`}>

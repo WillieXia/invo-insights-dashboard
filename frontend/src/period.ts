@@ -81,3 +81,17 @@ export function summaryDeltas(current: KpiSummary, prior: KpiSummary | null): Re
     keys.map((k) => [k, prior && prior.calls ? delta(current[k], prior[k], KINDS[k]) : null]),
   ) as Record<DeltaKey, Delta | null>;
 }
+
+export type PriorResult = { status: "ok"; summary: KpiSummary } | { status: "none" } | { status: "error" };
+
+export interface Comparison {
+  deltas: Record<DeltaKey, Delta | null>;
+  emptyText: string;
+}
+
+export function compareSummaries(current: KpiSummary, prior: PriorResult): Comparison {
+  if (prior.status === "none") return { deltas: summaryDeltas(current, null), emptyText: "No prior data" };
+  if (prior.status === "error") return { deltas: summaryDeltas(current, null), emptyText: "Comparison unavailable" };
+  if (prior.summary.calls === 0) return { deltas: summaryDeltas(current, null), emptyText: "No prior calls" };
+  return { deltas: summaryDeltas(current, prior.summary), emptyText: "No prior value" };
+}

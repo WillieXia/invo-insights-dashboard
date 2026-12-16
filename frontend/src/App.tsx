@@ -7,7 +7,8 @@ import { KpiStrip } from "./components/KpiStrip";
 import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
-import { priorRange, summaryDeltas } from "./period";
+import { compareSummaries, priorRange } from "./period";
+import type { PriorResult } from "./period";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
 import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN, hasData } from "./types";
@@ -77,7 +78,8 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [priorSummary, setPriorSummary] = useState<KpiSummary | null | undefined>(undefined);
+  const [summaryFor, setSummaryFor] = useState<Filters | null>(null);
+  const [priorResult, setPriorResult] = useState<{ for: Filters; result: PriorResult } | null>(null);
 
   const loaded = options && hasData(options) ? options : null;
   const effective = useMemo(() => (loaded ? resolveFilters(loaded, filters) : null), [loaded, filters]);
@@ -128,6 +130,7 @@ export default function App() {
       .outcomesBySource(requested, controller.signal)
       .then((b) => {
         setSummary(summarize(b));
+        setSummaryFor(requested);
         setBySource(b);
         setLastUpdated(new Date());
         setLoading(false);
@@ -153,24 +156,30 @@ export default function App() {
   }, [requested, granularity]);
 
   useEffect(() => {
-    if (!requested || !requested.from || !requested.to) return;
+    if (!requested || !requested.from || !requested.to) {
+      setPriorResult(null);
+      return;
+    }
     if (!prior) {
-      setPriorSummary(null);
+      setPriorResult({ for: requested, result: { status: "none" } });
       return;
     }
     const controller = new AbortController();
-    setPriorSummary(undefined);
+    setPriorResult(null);
     api
       .outcomesBySource({ ...requested, from: prior.from, to: prior.to }, controller.signal)
-      .then((b) => setPriorSummary(summarize(b)))
+      .then((b) => setPriorResult({ for: requested, result: { status: "ok", summary: summarize(b) } }))
       .catch((e: Error) => {
-        if (e.name !== "AbortError") setPriorSummary(null);
+        if (e.name === "AbortError") return;
+        setPriorResult({ for: requested, result: { status: "error" } });
+        setError(`Prior-period comparison failed: ${e.message}`);
       });
     return () => controller.abort();
   }, [requested, prior]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
-  const deltas = summary && priorSummary !== undefined ? summaryDeltas(summary, priorSummary) : null;
+  const paired = summary && summaryFor === requested && priorResult?.for === requested ? priorResult.result : null;
+  const comparison = summary && paired ? compareSummaries(summary, paired) : null;
   const compareLabel = prior?.label ?? null;
 
   return (
@@ -204,7 +213,8 @@ export default function App() {
         {loaded && effective && (
           <Hero
             summary={summary}
-            delta={deltas ? deltas.revenue : undefined}
+            delta={comparison ? comparison.deltas.revenue : undefined}
+            emptyText={comparison?.emptyText ?? ""}
             label={compareLabel}
             rangeLabel={RANGE_LABELS[filters.range]}
             dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
@@ -226,7 +236,12 @@ export default function App() {
             {error}
           </p>
         )}
-        <KpiStrip summary={summary} deltas={deltas} label={compareLabel} />
+        <KpiStrip
+          summary={summary}
+          deltas={comparison?.deltas ?? null}
+          label={compareLabel}
+          emptyText={comparison?.emptyText ?? ""}
+        />
         <div className="grid">
           <OutcomeMix data={bySource} />
           <VolumeChart

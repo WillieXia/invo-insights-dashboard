@@ -9,9 +9,10 @@ interface Props {
   summary: KpiSummary | null;
   deltas: Record<DeltaKey, Delta | null> | null;
   label: string | null;
+  emptyText: string;
 }
 
-export function KpiStrip({ summary, deltas, label }: Props) {
+export function KpiStrip({ summary, deltas, label, emptyText }: Props) {
   const tiles: { key: DeltaKey; label: string; value: string; note: string; accent: string }[] = summary
     ? [
         {
@@ -57,7 +58,7 @@ export function KpiStrip({ summary, deltas, label }: Props) {
               </div>
               <div className="kpi-row">
                 <span className="kpi-value">{t.value}</span>
-                <DeltaBadge delta={deltas ? deltas[t.key] : undefined} label={label} />
+                <DeltaBadge delta={deltas ? deltas[t.key] : undefined} label={label} emptyText={emptyText} />
               </div>
               <div className="kpi-note">{t.note}</div>
             </div>

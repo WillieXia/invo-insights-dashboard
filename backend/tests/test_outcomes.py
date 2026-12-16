@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import pytest
 
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
@@ -88,3 +90,22 @@ def test_combined_outcome_filter_is_a_union(client, truth):
     expected = sum(r["missed"] + r["unknown"] for r in unfiltered)
     filtered = client.get("/api/summary", params={**truth["full"], "outcome": ["missed", "unknown"]}).json()
     assert filtered["calls"] == expected
+
+
+def test_timestamp_bounds_split_a_range_without_overlap(client, truth):
+    first, last = truth["full"]["from"], truth["full"]["to"]
+    middle = truth["first_day"] + timedelta(days=truth["days"] // 2)
+    cut = f"{middle.isoformat()}T12:34:56Z"
+    whole = client.get("/api/summary", params={"from": first, "to": last}).json()["calls"]
+    before = client.get("/api/summary", params={"from": first, "to": cut}).json()["calls"]
+    after = client.get("/api/summary", params={"from": cut, "to": last}).json()["calls"]
+    assert before + after == whole
+    assert before > 0 and after > 0
+
+
+def test_timestamp_to_matches_the_inclusive_date_it_ends(client, truth):
+    day = truth["first_day"].isoformat()
+    next_midnight = f"{(truth['first_day'] + timedelta(days=1)).isoformat()}T00:00:00Z"
+    by_date = client.get("/api/summary", params={"from": day, "to": day}).json()["calls"]
+    by_instant = client.get("/api/summary", params={"from": day, "to": next_midnight}).json()["calls"]
+    assert by_date == by_instant

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { delta, priorRange, shiftMonths, summaryDeltas } from "../src/period.ts";
+import { compareSummaries, delta, priorRange, shiftMonths, summaryDeltas } from "../src/period.ts";
 
 test("7-day range compares against the 7 days before it", () => {
   assert.deepEqual(priorRange("7d", "2026-12-10", "2026-12-16", "2025-01-01"), {
@@ -47,4 +47,17 @@ test("summary deltas are empty without a prior period", () => {
   assert.equal(summaryDeltas(s, null).calls, null);
   assert.equal(summaryDeltas(s, { ...s, calls: 0 }).revenue, null);
   assert.equal(summaryDeltas(s, { ...s, calls: 5 }).calls?.text, "+100.0%");
+});
+
+test("comparison explains why a delta is missing", () => {
+  const s = { calls: 10, answered: 8, answer_rate: 0.8, booked: 3, qualified_leads: 0, booking_rate: 0.375, revenue: 100, revenue_per_call: 10 };
+  assert.equal(compareSummaries(s, { status: "none" }).emptyText, "No prior data");
+  assert.equal(compareSummaries(s, { status: "error" }).emptyText, "Comparison unavailable");
+  const zero = compareSummaries(s, { status: "ok", summary: { ...s, calls: 0 } });
+  assert.equal(zero.emptyText, "No prior calls");
+  assert.equal(zero.deltas.calls, null);
+  const ok = compareSummaries(s, { status: "ok", summary: { ...s, calls: 8 } });
+  assert.equal(ok.deltas.calls?.text, "+25.0%");
+  assert.equal(ok.deltas.qualified_leads, null);
+  assert.equal(ok.emptyText, "No prior value");
 });
