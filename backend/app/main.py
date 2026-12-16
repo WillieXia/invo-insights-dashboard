@@ -49,6 +49,7 @@ def volume(
 def calls(
     limit: int = Query(50, ge=1, le=200),
     before: datetime | None = None,
+    before_id: str | None = Query(None, max_length=64),
     f: Filters = Depends(get_filters),
 ) -> list[dict]:
-    return queries.get_recent_calls(f, limit, before)
+    return queries.get_recent_calls(f, limit, before, before_id)
