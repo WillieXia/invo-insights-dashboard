@@ -1,0 +1,228 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUFF_VERSION: 0.17.7
+  PYRIGHT_VERSION: 1.1.414
+  BIOME_VERSION: 2.6.11
+  PIP_AUDIT_VERSION: 2.10.1
+
+jobs:
+  detect:
+    name: Detect components
+    runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.scan.outputs.backend }}
+      frontend: ${{ steps.scan.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: scan
+        run: |
+          echo "backend=$([ -f backend/requirements.txt ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "frontend=$([ -f frontend/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  hygiene:
+    name: Repo hygiene
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Hygiene checker self-test
+        working-directory: scripts/ci
+        run: python -m unittest -v
+      - name: No committed data, secrets, or code comments
+        run: python scripts/ci/check_repo.py
+      - name: No merge conflict markers or trailing whitespace
+        if: github.event_name == 'pull_request'
+        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  database:
+    name: Database and API tests
+    runs-on: ubuntu-24.04
+    needs: detect
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ci-admin
+      PGDATABASE: invo_insights
+      PIPELINE_PASSWORD: ci-pipeline
+      DASHBOARD_PASSWORD: ci-dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create login roles
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres -v pipeline="$PIPELINE_PASSWORD" -v dashboard="$DASHBOARD_PASSWORD" <<'SQL'
+          CREATE ROLE pipeline_role LOGIN PASSWORD :'pipeline';
+          CREATE ROLE dashboard_role LOGIN PASSWORD :'dashboard';
+          SQL
+      - name: Load synthetic fixture twice to prove the load is repeatable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force data | Out-Null
+          Copy-Item fixtures/*.csv data/
+          @(
+            "PGHOST=$env:PGHOST", "PGPORT=$env:PGPORT", "PGUSER=$env:PGUSER",
+            "PGDATABASE=$env:PGDATABASE", "PGPASSWORD=$env:PGPASSWORD",
+            "PIPELINE_PASSWORD=$env:PIPELINE_PASSWORD"
+          ) | Set-Content .env
+          foreach ($run in 1..2) {
+            ./scripts/load.ps1
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Apply remaining SQL scripts twice to prove they are idempotent
+        run: |
+          for pass in 1 2; do
+            for f in sql/*.sql; do
+              case "$f" in sql/01_*|sql/02_*) continue ;; esac
+              psql -v ON_ERROR_STOP=1 -q -f "$f"
+            done
+          done
+      - name: Data integrity
+        run: |
+          psql -v ON_ERROR_STOP=1 -tA <<'SQL'
+          DO $$
+          DECLARE
+            raw_ids bigint;
+            clean bigint;
+            stale bigint;
+          BEGIN
+            SELECT count(DISTINCT call_id) INTO raw_ids FROM raw.calls;
+            SELECT count(*) INTO clean FROM calls;
+            IF clean = 0 OR clean <> raw_ids THEN
+              RAISE EXCEPTION 'expected % deduplicated calls, found %', raw_ids, clean;
+            END IF;
+            SELECT count(*) INTO stale FROM calls c
+            WHERE EXISTS (
+              SELECT 1 FROM raw.calls r
+              WHERE r.call_id = c.call_id AND r.updated_at::timestamptz > c.updated_at
+            );
+            IF stale > 0 THEN
+              RAISE EXCEPTION '% calls kept an older version than the latest raw row', stale;
+            END IF;
+          END
+          $$;
+          SQL
+      - name: Dashboard role is read-only and cannot see raw data
+        env:
+          PGUSER: dashboard_role
+          PGPASSWORD: ci-dashboard
+        run: |
+          psql -tA -c "SELECT count(*) FROM calls" > /dev/null
+          ! psql -tA -c "SELECT 1 FROM raw.calls LIMIT 1" 2>/dev/null
+          ! psql -tA -c "DELETE FROM calls" 2>/dev/null
+      - uses: actions/setup-python@v5
+        if: needs.detect.outputs.backend == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend
+        if: needs.detect.outputs.backend == 'true'
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: API tests
+        if: needs.detect.outputs.backend == 'true'
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://dashboard_role:${{ env.DASHBOARD_PASSWORD }}@localhost:5432/invo_insights
+        run: python -m pytest -q
+
+  backend-quality:
+    name: Backend lint, types, and audit
+    runs-on: ubuntu-24.04
+    needs: detect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            .github/workflows/ci.yml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install tools
+        run: |
+          pip install "ruff==$RUFF_VERSION" "pip-audit==$PIP_AUDIT_VERSION"
+          if [ -f backend/requirements.txt ]; then pip install -r backend/requirements.txt; fi
+      - name: Ruff lint
+        run: ruff check --output-format=github .
+      - name: Ruff format
+        run: ruff format --check .
+      - name: Pyright
+        run: npx --yes "pyright@$PYRIGHT_VERSION" --pythonpath "$(which python)"
+      - name: Dependency vulnerabilities
+        if: needs.detect.outputs.backend == 'true'
+        run: pip-audit -r backend/requirements.txt
+
+  frontend:
+    name: Frontend lint, types, build, tests, and audit
+    runs-on: ubuntu-24.04
+    needs: detect
+    if: needs.detect.outputs.frontend == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+      - name: Biome lint
+        run: npx --yes "@biomejs/biome@$BIOME_VERSION" ci --reporter=github
+      - name: Typecheck and build
+        working-directory: frontend
+        run: npm run build
+      - name: Unit tests
+        working-directory: frontend
+        run: npm run test --if-present
+      - name: Dependency vulnerabilities
+        working-directory: frontend
+        run: npm audit --audit-level=high --omit=dev
+
+  required:
+    name: All checks passed
+    runs-on: ubuntu-24.04
+    needs: [hygiene, database, backend-quality, frontend]
+    if: always()
+    steps:
+      - name: Fail if any required job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

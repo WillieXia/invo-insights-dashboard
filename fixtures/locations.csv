@@ -1,0 +1,4 @@
+location_id,name,timezone
+loc_a,Fixture North,America/New_York
+loc_b,Fixture South,America/Chicago
+loc_c,Fixture West,America/Los_Angeles
