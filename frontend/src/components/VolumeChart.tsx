@@ -15,6 +15,7 @@ import type { Granularity, VolumePoint } from "../types";
 interface Props {
   data: VolumePoint[] | null;
   granularity: Granularity;
+  hourlyAllowed: boolean;
   onGranularityChange: (g: Granularity) => void;
   realStart: string | null;
 }
@@ -39,7 +40,7 @@ function boundaryBucket(data: VolumePoint[], granularity: Granularity, realStart
   return hit && hit.bucket !== data[0].bucket ? hit.bucket : null;
 }
 
-export function VolumeChart({ data, granularity, onGranularityChange, realStart }: Props) {
+export function VolumeChart({ data, granularity, hourlyAllowed, onGranularityChange, realStart }: Props) {
   const boundary = data ? boundaryBucket(data, granularity, realStart) : null;
   return (
     <section className="card" id="volume" aria-label="Call volume over time">
@@ -48,7 +49,13 @@ export function VolumeChart({ data, granularity, onGranularityChange, realStart 
           Call volume <span className="card-hint">UTC</span>
         </h2>
         <div className="segmented" role="group" aria-label="Granularity">
-          <button type="button" aria-pressed={granularity === "hour"} onClick={() => onGranularityChange("hour")}>
+          <button
+            type="button"
+            aria-pressed={granularity === "hour"}
+            disabled={!hourlyAllowed}
+            title={hourlyAllowed ? undefined : "Hourly view is available for ranges up to 7 days"}
+            onClick={() => onGranularityChange("hour")}
+          >
             Hourly
           </button>
           <button type="button" aria-pressed={granularity === "day"} onClick={() => onGranularityChange("day")}>

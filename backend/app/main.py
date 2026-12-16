@@ -2,14 +2,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
 from . import queries
 from .db import close_pool, open_pool
-from .filters import Filters, get_filters
+from .filters import HOURLY_MAX_WINDOW, Filters, get_filters
 from .schemas import CallRow, FilterOptions, Health, SourceOutcomes, Summary, VolumePoint
 
 RETRY_AFTER_SECONDS = "2"
@@ -67,6 +67,8 @@ def volume(
     granularity: Literal["hour", "day"] = "day",
     f: Filters = Depends(get_filters),
 ) -> list[dict]:
+    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
+        raise HTTPException(status_code=400, detail="hourly granularity is limited to 7 days")
     return queries.get_volume(f, granularity)
 
 
