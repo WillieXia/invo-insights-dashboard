@@ -10,6 +10,7 @@ from psycopg_pool import PoolTimeout
 from . import queries
 from .db import close_pool, open_pool
 from .filters import Filters, get_filters
+from .schemas import CallRow, FilterOptions, Health, SourceOutcomes, Summary, VolumePoint
 
 RETRY_AFTER_SECONDS = "2"
 
@@ -41,27 +42,27 @@ app.add_middleware(
 )
 
 
-@app.get("/api/health")
+@app.get("/api/health", response_model=Health)
 def health() -> dict:
     return {"status": "ok"}
 
 
-@app.get("/api/filters")
+@app.get("/api/filters", response_model=FilterOptions)
 def filter_options() -> dict:
     return queries.get_filter_options()
 
 
-@app.get("/api/summary")
+@app.get("/api/summary", response_model=Summary)
 def summary(f: Filters = Depends(get_filters)) -> dict:
     return queries.get_summary(f)
 
 
-@app.get("/api/outcomes-by-source")
+@app.get("/api/outcomes-by-source", response_model=list[SourceOutcomes])
 def outcomes_by_source(f: Filters = Depends(get_filters)) -> list[dict]:
     return queries.get_outcomes_by_source(f)
 
 
-@app.get("/api/volume")
+@app.get("/api/volume", response_model=list[VolumePoint])
 def volume(
     granularity: Literal["hour", "day"] = "day",
     f: Filters = Depends(get_filters),
@@ -69,7 +70,7 @@ def volume(
     return queries.get_volume(f, granularity)
 
 
-@app.get("/api/calls")
+@app.get("/api/calls", response_model=list[CallRow])
 def calls(
     limit: int = Query(50, ge=1, le=200),
     before: datetime | None = None,

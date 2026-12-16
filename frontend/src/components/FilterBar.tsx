@@ -1,8 +1,8 @@
 import { OUTCOMES, OUTCOME_LABELS } from "../types";
-import type { FilterOptions, Filters, Outcome, RangeKey } from "../types";
+import type { Filters, LoadedOptions, Outcome, RangeKey } from "../types";
 
 interface Props {
-  options: FilterOptions;
+  options: LoadedOptions;
   filters: Filters;
   onChange: (next: Filters) => void;
   onRefresh: () => void;
@@ -41,7 +41,7 @@ function shiftMonths(date: string, months: number): string {
   return target.toISOString().slice(0, 10);
 }
 
-export function presetRange(options: FilterOptions, key: PresetKey): { from: string; to: string } {
+export function presetRange(options: LoadedOptions, key: PresetKey): { from: string; to: string } {
   const to = options.max_date.slice(0, 10);
   const span = PRESET_SPAN[key];
   const from = span.days ? shiftDate(to, span.days - 1) : shiftDate(shiftMonths(to, span.months ?? 0), -1);
@@ -58,7 +58,7 @@ function formatDay(date: string): string {
   });
 }
 
-export function resolveFilters(options: FilterOptions, filters: Filters): Filters {
+export function resolveFilters(options: LoadedOptions, filters: Filters): Filters {
   return filters.range === "custom" ? filters : { ...filters, ...presetRange(options, filters.range) };
 }
 
