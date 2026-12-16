@@ -1,0 +1,83 @@
+import type { KpiSummary, RangeKey } from "./types";
+
+const DAY_MS = 86_400_000;
+
+export function shiftDate(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
+}
+
+export function shiftMonths(date: string, months: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1 - months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d, lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
+export interface PriorRange {
+  from: string;
+  to: string;
+  label: string;
+}
+
+const PRIOR_LABELS: Record<RangeKey, string> = {
+  "7d": "vs prior 7 days",
+  "30d": "vs prior 30 days",
+  "3m": "vs prior 3 months",
+  "6m": "vs prior 6 months",
+  "1y": "vs prior year",
+  custom: "vs prior period",
+};
+
+export function priorRange(
+  range: RangeKey,
+  from: string,
+  to: string,
+  earliest: string,
+  latest?: string,
+): PriorRange | null {
+  if (!from || !to) return null;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = latest && latest.slice(0, 10) === to ? Date.parse(latest) + 1000 : Date.parse(`${to}T00:00:00Z`) + DAY_MS;
+  const priorStart = start - (end - start);
+  if (priorStart < Date.parse(earliest)) return null;
+  return {
+    from: new Date(priorStart).toISOString(),
+    to: new Date(start).toISOString(),
+    label: PRIOR_LABELS[range],
+  };
+}
+
+export interface Delta {
+  text: string;
+  direction: "up" | "down" | "flat";
+}
+
+export type DeltaKind = "percent" | "points";
+
+export function delta(current: number, prior: number, kind: DeltaKind): Delta | null {
+  const change = kind === "points" ? (current - prior) * 100 : prior ? ((current - prior) / prior) * 100 : null;
+  if (change === null || !Number.isFinite(change)) return null;
+  const rounded = Math.round(change * 10) / 10;
+  const direction = rounded > 0 ? "up" : rounded < 0 ? "down" : "flat";
+  const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "";
+  const unit = kind === "points" ? " pts" : "%";
+  return { text: `${sign}${Math.abs(rounded).toFixed(1)}${unit}`, direction };
+}
+
+export type DeltaKey = "calls" | "answer_rate" | "booked" | "qualified_leads" | "revenue";
+
+const KINDS: Record<DeltaKey, DeltaKind> = {
+  calls: "percent",
+  answer_rate: "points",
+  booked: "percent",
+  qualified_leads: "percent",
+  revenue: "percent",
+};
+
+export function summaryDeltas(current: KpiSummary, prior: KpiSummary | null): Record<DeltaKey, Delta | null> {
+  const keys = Object.keys(KINDS) as DeltaKey[];
+  return Object.fromEntries(
+    keys.map((k) => [k, prior && prior.calls ? delta(current[k], prior[k], KINDS[k]) : null]),
+  ) as Record<DeltaKey, Delta | null>;
+}

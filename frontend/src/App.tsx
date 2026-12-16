@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { CallFeed } from "./components/CallFeed";
-import { FilterBar, resolveFilters } from "./components/FilterBar";
+import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
+import { Hero } from "./components/Hero";
 import { KpiStrip } from "./components/KpiStrip";
+import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
+import { priorRange, summaryDeltas } from "./period";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
 import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN, hasData } from "./types";
@@ -74,10 +77,18 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [priorSummary, setPriorSummary] = useState<KpiSummary | null | undefined>(undefined);
 
   const loaded = options && hasData(options) ? options : null;
   const effective = useMemo(() => (loaded ? resolveFilters(loaded, filters) : null), [loaded, filters]);
   const requested = useDebounced(effective, FILTER_DEBOUNCE_MS);
+  const earliest = loaded?.min_date ?? null;
+  const latest = loaded?.max_date;
+  const prior = useMemo(
+    () =>
+      requested && earliest ? priorRange(requested.range, requested.from, requested.to, earliest, latest) : null,
+    [requested, earliest, latest],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,49 +152,93 @@ export default function App() {
     return () => controller.abort();
   }, [requested, granularity]);
 
+  useEffect(() => {
+    if (!requested || !requested.from || !requested.to) return;
+    if (!prior) {
+      setPriorSummary(null);
+      return;
+    }
+    const controller = new AbortController();
+    setPriorSummary(undefined);
+    api
+      .outcomesBySource({ ...requested, from: prior.from, to: prior.to }, controller.signal)
+      .then((b) => setPriorSummary(summarize(b)))
+      .catch((e: Error) => {
+        if (e.name !== "AbortError") setPriorSummary(null);
+      });
+    return () => controller.abort();
+  }, [requested, prior]);
+
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
+  const deltas = summary && priorSummary !== undefined ? summaryDeltas(summary, priorSummary) : null;
+  const compareLabel = prior?.label ?? null;
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <h1>INVO Insights</h1>
-        <p className="muted">Inbound call performance by marketing source</p>
-      </header>
-      {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
-      {loaded && (
-        <FilterBar
-          options={loaded}
-          filters={filters}
-          onChange={setFilters}
-          onRefresh={refresh}
-          lastUpdated={lastUpdated}
-          loading={loading}
-        />
-      )}
-      {loaded?.has_pseudo && filters.pseudo && (
-        <p className="pseudo-banner" role="status">
-          Pseudo data is included.{" "}
-          {loaded.real_start
-            ? `Calls before ${formatStart(loaded.real_start)} are synthetic test data, not real calls.`
-            : "Every call shown is synthetic test data, not a real call."}
-        </p>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <KpiStrip summary={summary} />
-      <div className="grid">
+    <div className="shell">
+      <nav className="topnav" aria-label="Dashboard">
+        <div className="topnav-inner">
+          <a className="brand" href="#top">
+            <span className="brand-mark" aria-hidden="true" />
+            INVO Insights
+          </a>
+          <div className="topnav-links">
+            <a href="#top" aria-current="page">
+              Overview
+            </a>
+            <a href="#sources">Sources</a>
+            <a href="#volume">Volume</a>
+            <a href="#calls">Calls</a>
+          </div>
+          <div className="topnav-status">
+            <span className="muted" aria-live="polite">
+              {loading ? "Updating..." : lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : ""}
+            </span>
+            <button type="button" className="button" onClick={refresh} disabled={loading}>
+              Refresh
+            </button>
+          </div>
+        </div>
+      </nav>
+      <main className="app" id="top">
+        {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
+        {loaded && effective && (
+          <Hero
+            summary={summary}
+            delta={deltas ? deltas.revenue : undefined}
+            label={compareLabel}
+            rangeLabel={RANGE_LABELS[filters.range]}
+            dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
+            volume={volume}
+          >
+            <FilterBar options={loaded} filters={filters} onChange={setFilters} />
+          </Hero>
+        )}
+        {loaded?.has_pseudo && filters.pseudo && (
+          <p className="pseudo-banner" role="status">
+            Pseudo data is included.{" "}
+            {loaded.real_start
+              ? `Calls before ${formatStart(loaded.real_start)} are synthetic test data, not real calls.`
+              : "Every call shown is synthetic test data, not a real call."}
+          </p>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <KpiStrip summary={summary} deltas={deltas} label={compareLabel} />
+        <div className="grid">
+          <OutcomeMix data={bySource} />
+          <VolumeChart
+            data={volume}
+            granularity={granularity}
+            onGranularityChange={setGranularity}
+            realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
+          />
+        </div>
         <OutcomesBySource data={bySource} />
-        <VolumeChart
-          data={volume}
-          granularity={granularity}
-          onGranularityChange={setGranularity}
-          realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
-        />
-      </div>
-      {requested && requested.from && requested.to && <CallFeed filters={requested} />}
+        {requested && requested.from && requested.to && <CallFeed filters={requested} />}
+      </main>
     </div>
   );
 }
