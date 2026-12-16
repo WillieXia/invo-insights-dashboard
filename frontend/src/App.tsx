@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { CallFeed } from "./components/CallFeed";
-import { FilterBar, resolveFilters } from "./components/FilterBar";
+import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
+import { Hero } from "./components/Hero";
 import { KpiStrip } from "./components/KpiStrip";
+import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { VolumeChart } from "./components/VolumeChart";
+import { compareSummaries, comparisonWindows } from "./period";
+import type { ComparisonWindows, PriorResult } from "./period";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
 import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN, hasData } from "./types";
@@ -21,7 +25,12 @@ import type {
 
 const REFRESH_MS = 60 * 60 * 1000;
 const FILTER_DEBOUNCE_MS = 250;
-const HOURLY_MAX_DAYS = 7;
+
+interface Snapshot {
+  filters: Filters;
+  windows: ComparisonWindows | null;
+}
+const HOURLY_MAX_DAYS = 31;
 
 function spanDays(from: string, to: string): number {
   return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
@@ -68,6 +77,7 @@ function writeFilters(f: Filters, granularity: Granularity) {
 
 export default function App() {
   const [options, setOptions] = useState<FilterOptions | null>(null);
+  const [optionsPseudo, setOptionsPseudo] = useState<boolean | null>(null);
   const [filters, setFilters] = useState<Filters>(readFilters);
   const [granularity, setGranularity] = useState<Granularity>(
     new URLSearchParams(window.location.search).get("view") === "hour" ? "hour" : "day",
@@ -79,18 +89,34 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [summaryFor, setSummaryFor] = useState<Snapshot | null>(null);
+  const [priorResult, setPriorResult] = useState<{ for: Snapshot; result: PriorResult } | null>(null);
 
   const loaded = options && hasData(options) ? options : null;
   const effective = useMemo(() => (loaded ? resolveFilters(loaded, filters) : null), [loaded, filters]);
-  const requested = useDebounced(effective, FILTER_DEBOUNCE_MS);
+  const snapshot = useMemo<Snapshot | null>(() => {
+    if (!effective || !loaded) return null;
+    const consistent = optionsPseudo === effective.pseudo;
+    return {
+      filters: effective,
+      windows: consistent ? comparisonWindows(effective.from, effective.to, loaded.min_date, loaded.max_date) : null,
+    };
+  }, [effective, loaded, optionsPseudo]);
+  const settled = useDebounced(snapshot, FILTER_DEBOUNCE_MS);
+  const requested = settled?.filters ?? null;
+  const windows = settled?.windows ?? null;
   const hourlyAllowed = !requested || !requested.from || !requested.to || spanDays(requested.from, requested.to) <= HOURLY_MAX_DAYS;
   const volumeGranularity: Granularity = hourlyAllowed ? granularity : "day";
 
   useEffect(() => {
     const controller = new AbortController();
+    const pseudo = filters.pseudo;
     api
-      .filterOptions(filters.pseudo, controller.signal)
-      .then(setOptions)
+      .filterOptions(pseudo, controller.signal)
+      .then((o) => {
+        setOptions(o);
+        setOptionsPseudo(pseudo);
+      })
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
       });
@@ -116,14 +142,16 @@ export default function App() {
   }, [filters, granularity]);
 
   useEffect(() => {
-    if (!requested || !requested.from || !requested.to) return;
+    if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
+    const { filters: current, windows: span } = settled;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
     api
-      .outcomesBySource(requested, controller.signal)
+      .outcomesBySource({ ...current, to: span.currentTo }, controller.signal)
       .then((b) => {
         setSummary(summarize(b));
+        setSummaryFor(settled);
         setBySource(b);
         setLastUpdated(new Date());
         setLoading(false);
@@ -134,7 +162,7 @@ export default function App() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [requested]);
+  }, [settled]);
 
   useEffect(() => {
     if (!requested || !requested.from || !requested.to) return;
@@ -148,50 +176,107 @@ export default function App() {
     return () => controller.abort();
   }, [requested, volumeGranularity]);
 
+  useEffect(() => {
+    if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) {
+      setPriorResult(null);
+      return;
+    }
+    const prior = settled.windows.prior;
+    if (!prior) {
+      setPriorResult({ for: settled, result: { status: "none" } });
+      return;
+    }
+    const controller = new AbortController();
+    setPriorResult(null);
+    api
+      .outcomesBySource({ ...settled.filters, from: prior.from, to: prior.to }, controller.signal)
+      .then((b) => setPriorResult({ for: settled, result: { status: "ok", summary: summarize(b) } }))
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return;
+        setPriorResult({ for: settled, result: { status: "error" } });
+        setError(`Prior-period comparison failed: ${e.message}`);
+      });
+    return () => controller.abort();
+  }, [settled]);
+
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
+  const paired = summary && summaryFor === settled && priorResult?.for === settled ? priorResult.result : null;
+  const comparison = summary && paired ? compareSummaries(summary, paired) : null;
+  const compareLabel = windows?.prior?.label ?? null;
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <h1>INVO Insights</h1>
-        <p className="muted">Inbound call performance by marketing source</p>
-      </header>
-      {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
-      {loaded && (
-        <FilterBar
-          options={loaded}
-          filters={filters}
-          onChange={setFilters}
-          onRefresh={refresh}
-          lastUpdated={lastUpdated}
-          loading={loading}
+    <div className="shell">
+      <nav className="topnav" aria-label="Dashboard">
+        <div className="topnav-inner">
+          <a className="brand" href="#top">
+            <span className="brand-mark" aria-hidden="true" />
+            INVO Insights
+          </a>
+          <div className="topnav-links">
+            <a href="#top" aria-current="page">
+              Overview
+            </a>
+            <a href="#sources">Sources</a>
+            <a href="#volume">Volume</a>
+            <a href="#calls">Calls</a>
+          </div>
+          <div className="topnav-status">
+            <span className="muted" aria-live="polite">
+              {loading ? "Updating..." : lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : ""}
+            </span>
+            <button type="button" className="button" onClick={refresh} disabled={loading}>
+              Refresh
+            </button>
+          </div>
+        </div>
+      </nav>
+      <main className="app" id="top">
+        {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
+        {loaded && effective && (
+          <Hero
+            summary={summary}
+            delta={comparison ? comparison.deltas.revenue : undefined}
+            emptyText={comparison?.emptyText ?? ""}
+            label={compareLabel}
+            rangeLabel={RANGE_LABELS[filters.range]}
+            dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
+            volume={volume}
+          >
+            <FilterBar options={loaded} filters={filters} onChange={setFilters} />
+          </Hero>
+        )}
+        {loaded?.has_pseudo && filters.pseudo && (
+          <p className="pseudo-banner" role="status">
+            Pseudo data is included.{" "}
+            {loaded.real_start
+              ? `Calls before ${formatStart(loaded.real_start)} are synthetic test data, not real calls.`
+              : "Every call shown is synthetic test data, not a real call."}
+          </p>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <KpiStrip
+          summary={summary}
+          deltas={comparison?.deltas ?? null}
+          label={compareLabel}
+          emptyText={comparison?.emptyText ?? ""}
         />
-      )}
-      {loaded?.has_pseudo && filters.pseudo && (
-        <p className="pseudo-banner" role="status">
-          Pseudo data is included.{" "}
-          {loaded.real_start
-            ? `Calls before ${formatStart(loaded.real_start)} are synthetic test data, not real calls.`
-            : "Every call shown is synthetic test data, not a real call."}
-        </p>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <KpiStrip summary={summary} />
-      <div className="grid">
+        <div className="grid">
+          <OutcomeMix data={bySource} />
+          <VolumeChart
+            data={volume}
+            granularity={volumeGranularity}
+            hourlyAllowed={hourlyAllowed}
+            onGranularityChange={setGranularity}
+            realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
+          />
+        </div>
         <OutcomesBySource data={bySource} />
-        <VolumeChart
-          data={volume}
-          granularity={volumeGranularity}
-          hourlyAllowed={hourlyAllowed}
-          onGranularityChange={setGranularity}
-          realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
-        />
-      </div>
-      {requested && requested.from && requested.to && <CallFeed filters={requested} />}
+        {requested && requested.from && requested.to && <CallFeed filters={requested} />}
+      </main>
     </div>
   );
 }

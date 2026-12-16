@@ -43,15 +43,17 @@ function boundaryBucket(data: VolumePoint[], granularity: Granularity, realStart
 export function VolumeChart({ data, granularity, hourlyAllowed, onGranularityChange, realStart }: Props) {
   const boundary = data ? boundaryBucket(data, granularity, realStart) : null;
   return (
-    <section className="card" aria-label="Call volume over time">
+    <section className="card" id="volume" aria-label="Call volume over time">
       <header className="card-header">
-        <h2>Call volume over time (UTC)</h2>
+        <h2>
+          Call volume <span className="card-hint">UTC</span>
+        </h2>
         <div className="segmented" role="group" aria-label="Granularity">
           <button
             type="button"
             aria-pressed={granularity === "hour"}
             disabled={!hourlyAllowed}
-            title={hourlyAllowed ? undefined : "Hourly view is available for ranges up to 7 days"}
+            title={hourlyAllowed ? undefined : "Hourly view is available for ranges up to 31 days"}
             onClick={() => onGranularityChange("hour")}
           >
             Hourly
@@ -68,26 +70,34 @@ export function VolumeChart({ data, granularity, hourlyAllowed, onGranularityCha
       ) : (
         <ResponsiveContainer width="100%" height={280}>
           <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="#e5e7eb" />
+            <CartesianGrid vertical={false} stroke="#e3efed" />
             <XAxis
               dataKey="bucket"
               tickFormatter={(v: string) => formatBucket(v, granularity)}
               minTickGap={granularity === "hour" ? 60 : 24}
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 11, fill: "#5f7f7a" }}
+              axisLine={false}
+              tickLine={false}
             />
-            <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+            <YAxis
+              allowDecimals={false}
+              tick={{ fontSize: 11, fill: "#5f7f7a" }}
+              axisLine={false}
+              tickLine={false}
+              width={40}
+            />
             <Tooltip labelFormatter={(v) => formatBucket(String(v), granularity)} />
-            <Legend />
+            <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
             {boundary && (
               <ReferenceLine
                 x={boundary}
-                stroke="#c0392b"
+                stroke="#e11d48"
                 strokeDasharray="4 4"
-                label={{ value: "Real data starts", position: "insideTopLeft", fontSize: 12, fill: "#c0392b" }}
+                label={{ value: "Real data starts", position: "insideTopLeft", fontSize: 12, fill: "#e11d48" }}
               />
             )}
-            <Bar dataKey="calls" name="Calls" fill="#9db7d5" isAnimationActive={false} />
-            <Line dataKey="booked" name="Booked" stroke="#2e8b57" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Bar dataKey="calls" name="Calls" fill="#99e6d8" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+            <Line dataKey="booked" name="Booked" stroke="#0f766e" strokeWidth={2.5} dot={false} isAnimationActive={false} />
           </ComposedChart>
         </ResponsiveContainer>
       )}

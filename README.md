@@ -6,7 +6,8 @@ Inbound call insights dashboard: call outcomes by marketing source, volume over 
 - `sql/` schema (raw and clean tables), load, indexes, dashboard and pipeline logins
 - `scripts/load.ps1` loads `data/*.csv` into Postgres in one transaction
 - `backend/` FastAPI API (`/api/filters`, `/summary`, `/outcomes-by-source`, `/volume`, `/calls`) and pytest suite
-- `frontend/` Vite + React + TypeScript + Recharts dashboard
+- `frontend/` Vite + React + TypeScript + Recharts dashboard. Each KPI shows its change against the same number of days immediately before the range (labelled, for example, "vs prior 7 days"). When the range ends on the latest, partial day, both the current KPIs and the prior window stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. When the prior window starts before the loaded data, the card shows "No prior data".
+- `docs/design-concepts/` five SVG design concepts. The dashboard implements `2-clinic-teal.svg`
 - `scripts/gen_pseudo.py` generates two years of clearly flagged pseudo calls before the real data (see Pseudo data)
 - `scripts/gen_fixture.py` generates small synthetic CSVs (no real data) into the git-ignored `fixtures/` for CI
 - `docs/dashboard-wireframes.svg` low-fidelity wireframes
