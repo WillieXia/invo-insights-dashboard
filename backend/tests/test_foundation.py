@@ -23,6 +23,7 @@ def test_filter_options(client):
     assert "Unattributed" in body["sources"]
     assert len(body["sources"]) == 13
     assert "unknown" in body["outcomes"]
+    assert body["max_window_days"] == 90
 
 
 def test_default_window_is_seven_days_of_data():

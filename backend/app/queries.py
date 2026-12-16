@@ -1,5 +1,5 @@
 from .db import cursor
-from .filters import OUTCOMES, UNATTRIBUTED
+from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED
 
 SOURCE_EXPR = f"COALESCE(cm.name, '{UNATTRIBUTED}')"
 BASE = (
@@ -20,4 +20,5 @@ def get_filter_options() -> dict:
         "outcomes": OUTCOMES,
         "min_date": bounds["min_date"],
         "max_date": bounds["max_date"],
+        "max_window_days": MAX_WINDOW.days,
     }
