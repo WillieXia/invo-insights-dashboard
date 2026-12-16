@@ -1,4 +1,9 @@
+import re
+
 import pytest
+
+from app.db import cursor, one
+from app.queries import STORED_OUTCOMES
 
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 
@@ -73,6 +78,16 @@ def test_sql_injection_is_inert(client, truth):
     assert unknown.status_code == 200
     assert unknown.json()["calls"] == 0
     assert client.get("/api/summary", params=full).json()["calls"] == truth["calls"]
+
+
+def test_stored_outcomes_match_the_schema_check():
+    with cursor() as cur:
+        cur.execute(
+            "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint "
+            "WHERE conrelid = 'calls'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%outcome%'"
+        )
+        definition = one(cur)["definition"]
+    assert set(re.findall(r"'([a-z_]+)'", definition)) == set(STORED_OUTCOMES)
 
 
 @pytest.mark.parametrize("outcome", OUTCOMES)
