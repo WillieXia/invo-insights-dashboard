@@ -1,6 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import LiteralString
 
 import psycopg
 from psycopg import sql
@@ -706,17 +707,17 @@ RETURNING = sql.SQL(
 )
 
 
-def _json_rows(query: sql.Composable, order: str) -> sql.Composable:
+def _json_rows(query: sql.Composable, order: LiteralString) -> sql.Composed:
     return sql.SQL("(SELECT COALESCE(json_agg(x ORDER BY {order}), '[]'::json) FROM ({query}) x)").format(
         order=sql.SQL(order), query=query
     )
 
 
-def _json_row(query: sql.Composable) -> sql.Composable:
+def _json_row(query: sql.Composable) -> sql.Composed:
     return sql.SQL("(SELECT row_to_json(x) FROM ({query}) x)").format(query=query)
 
 
-def _insights_query(filtered: sql.Composable, fast: bool) -> sql.Composable:
+def _insights_query(filtered: sql.Composable, fast: bool) -> sql.Composed:
     joined = sql.SQL("fj") if fast else sql.SQL("f")
     open_lead = sql.SQL("f.outcome = 'qualified_lead' AND NOT f.j_booked_later") if fast else OPEN_LEAD
     returning = sql.SQL("f.j_returning") if fast else RETURNING
@@ -806,7 +807,7 @@ def _insights_query(filtered: sql.Composable, fast: bool) -> sql.Composable:
             "agent_id",
         ),
     }
-    ctes = [sql.SQL("f AS MATERIALIZED ({})").format(filtered)]
+    ctes: list[sql.Composable] = [sql.SQL("f AS MATERIALIZED ({})").format(filtered)]
     if fast:
         ctes.append(JOURNEY_CTE)
     return sql.SQL("WITH {ctes} SELECT json_build_object({fields}) AS result").format(
