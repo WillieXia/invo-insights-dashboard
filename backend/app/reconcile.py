@@ -63,6 +63,7 @@ RECONCILE_WITH_META_SQL = (
     f"WITH {CALLS_BY_DAY},\nlive AS ({LIVE_META}),\nmeta AS ({META_MATCHES})"
     f"{DAY_ROWS.format(meta=', (SELECT matches FROM meta) AS meta_matches')}"
 )
+META_PRESENT_SQL = "SELECT to_regclass('public.calls_meta') IS NOT NULL AS present"
 EMPTY_META_SQL = (
     "SELECT NOT EXISTS (SELECT 1 FROM calls) AND EXISTS (SELECT 1 FROM calls_meta WHERE id AND first_call IS NULL "
     "AND real_calls = 0 AND pseudo_calls = 0 AND unattributed_real_calls = 0 AND unattributed_pseudo_calls = 0) "
@@ -149,33 +150,25 @@ def run_once() -> State:
     return snapshot()
 
 
-def _meta_missing(error: psycopg.errors.UndefinedTable) -> bool:
-    return '"calls_meta"' in (error.diag.message_primary or "")
-
-
 def _reconcile(cur) -> tuple[list, bool | None, str | None]:
+    cur.execute(META_PRESENT_SQL)
+    if not cur.fetchone()["present"]:
+        cur.execute(RECONCILE_SQL)
+        return cur.fetchall(), False, None
     try:
         with cur.connection.transaction():
             cur.execute(RECONCILE_WITH_META_SQL)
             rows = cur.fetchall()
-    except psycopg.errors.UndefinedTable as error:
-        if not _meta_missing(error):
-            raise
-        cur.execute(RECONCILE_SQL)
-        return cur.fetchall(), False, None
-    if rows:
-        return rows, bool(rows[0]["meta_matches"]), None
-    try:
-        with cur.connection.transaction():
-            cur.execute(EMPTY_META_SQL)
-            return rows, bool(cur.fetchone()["matches"]), None
-    except psycopg.errors.UndefinedTable as error:
-        if not _meta_missing(error):
-            raise
-        return rows, False, None
+            if not rows:
+                cur.execute(EMPTY_META_SQL)
+                return rows, bool(cur.fetchone()["matches"]), None
+    except psycopg.errors.QueryCanceled:
+        raise
     except psycopg.Error as error:
-        log.warning("calls_meta check failed: %s", describe(error))
-        return rows, None, public_error(error)
+        log.warning("calls_meta check failed; checking calls_daily alone: %s", describe(error))
+        cur.execute(RECONCILE_SQL)
+        return cur.fetchall(), None, public_error(error)
+    return rows, bool(rows[0]["meta_matches"]), None
 
 
 def is_verified(state: State, now: datetime | None = None) -> bool:

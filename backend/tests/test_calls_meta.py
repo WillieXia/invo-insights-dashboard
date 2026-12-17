@@ -106,11 +106,31 @@ def test_diagnostics_flags_drifted_meta(client, monkeypatch):
 
 def test_a_missing_calls_meta_only_fails_the_meta_check(client, monkeypatch):
     monkeypatch.setattr(reconcile, "_state", reconcile.State())
-    monkeypatch.setattr(
-        reconcile, "RECONCILE_WITH_META_SQL", reconcile.RECONCILE_WITH_META_SQL.replace("calls_meta m", "calls_metax m")
-    )
-    monkeypatch.setattr(reconcile, "_meta_missing", lambda error: True)
+    monkeypatch.setattr(reconcile, "META_PRESENT_SQL", "SELECT false AS present")
     state = reconcile.run_once()
     assert state.error is None
     assert state.days_checked > 0
     assert state.meta_matches is False
+
+
+def test_a_broken_meta_check_still_checks_the_rollup(client, monkeypatch):
+    monkeypatch.setattr(reconcile, "_state", reconcile.State())
+    monkeypatch.setattr(
+        reconcile, "RECONCILE_WITH_META_SQL", reconcile.RECONCILE_WITH_META_SQL.replace("calls_meta m", "calls_metax m")
+    )
+    state = reconcile.run_once()
+    assert state.error is None
+    assert state.days_checked > 0
+    assert state.mismatched == frozenset()
+    assert state.meta_matches is None
+    assert state.meta_error == "UndefinedTable (details in the server log)"
+
+
+def test_diagnostics_shows_rollup_and_meta_problems_together(client, monkeypatch):
+    state = reconcile.State(checked_at=datetime.now(UTC), days_checked=790, meta_matches=False)
+    monkeypatch.setattr(reconcile, "snapshot", lambda: state)
+    monkeypatch.setattr(queries, "_check_rollup", lambda cur: {"ok": False, "message": "calls_daily is stale."})
+    status = queries.get_rollup_status()
+    assert status["ok"] is False
+    assert "calls_daily is stale." in status["message"]
+    assert "calls_meta" in status["message"]

@@ -238,7 +238,30 @@ def reconciliation_fields(state: reconcile.State) -> dict:
     }
 
 
+def _meta_problem(state: reconcile.State) -> str | None:
+    if state.meta_matches is False:
+        return (
+            "Full check found calls_meta (stored filter values) is missing or differs from calls. "
+            f"Filters are read from calls directly until fixed. {ROLLUP_FIX}"
+        )
+    if state.meta_error is not None:
+        return (
+            f"Could not check calls_meta (stored filter values): {state.meta_error}. "
+            "Filters are read from calls directly until a check succeeds."
+        )
+    return None
+
+
 def get_rollup_status() -> dict:
+    status = _rollup_status()
+    problem = _meta_problem(reconcile.snapshot())
+    if problem is None:
+        return status
+    message = problem if status["ok"] else f"{status['message']} {problem}"
+    return {**status, "ok": False, "message": message}
+
+
+def _rollup_status() -> dict:
     try:
         with cursor() as cur:
             status = _check_rollup(cur)
@@ -254,20 +277,6 @@ def get_rollup_status() -> dict:
             "ok": False,
             "message": f"Full check found calls_daily differs from calls on {len(days)} days ({shown}). "
             f"Ranges touching them read calls directly until fixed. {ROLLUP_FIX}",
-        }
-    if state.meta_matches is False:
-        return {
-            **extra,
-            "ok": False,
-            "message": "Full check found calls_meta (stored filter values) is missing or differs from calls. "
-            f"Filters are read from calls directly until fixed. {ROLLUP_FIX}",
-        }
-    if state.meta_error is not None:
-        return {
-            **extra,
-            "ok": False,
-            "message": f"Could not check calls_meta (stored filter values): {state.meta_error}. "
-            "Filters are read from calls directly until a check succeeds.",
         }
     if not status["ok"]:
         return {**extra, **status}
