@@ -199,6 +199,41 @@ BEGIN
 END
 $$;
 
+CREATE TABLE IF NOT EXISTS call_journey (
+    include_pseudo boolean NOT NULL,
+    started_at timestamptz NOT NULL,
+    call_id text NOT NULL,
+    is_returning boolean NOT NULL,
+    booked_later boolean NOT NULL,
+    callback_24h boolean NOT NULL,
+    callback_7d boolean NOT NULL,
+    booked_7d boolean NOT NULL,
+    first_booking boolean NOT NULL,
+    calls_to_book integer,
+    days_to_book integer,
+    PRIMARY KEY (include_pseudo, started_at, call_id)
+);
+
+CREATE TABLE IF NOT EXISTS call_journey_state (
+    built_at timestamptz NOT NULL,
+    follow_up_days integer NOT NULL
+);
+
+CREATE OR REPLACE FUNCTION call_journey_stale() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$
+BEGIN
+    DELETE FROM call_journey_state;
+    RETURN NULL;
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION call_journey_stale() FROM PUBLIC;
+
+CREATE OR REPLACE TRIGGER call_journey_stale AFTER INSERT OR UPDATE OR DELETE ON calls
+    FOR EACH STATEMENT EXECUTE FUNCTION call_journey_stale();
+CREATE OR REPLACE TRIGGER call_journey_stale_on_truncate AFTER TRUNCATE ON calls
+    FOR EACH STATEMENT EXECUTE FUNCTION call_journey_stale();
+
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pipeline_role') THEN

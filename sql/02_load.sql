@@ -37,6 +37,8 @@ FROM raw.calls
 WHERE NOT is_pseudo
 ORDER BY call_id, updated_at::timestamptz DESC, row_id DESC;
 
+\ir 02_call_journey.sql
+
 COMMIT;
 
 \set ON_ERROR_STOP off

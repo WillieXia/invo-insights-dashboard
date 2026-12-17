@@ -631,6 +631,39 @@ def _followup(cur, outcome: str, params: dict, filtered: sql.Composable) -> dict
     return dict(row)
 
 
+JOURNEY_JOIN = sql.SQL(
+    "JOIN call_journey j ON j.include_pseudo = %(incl)s AND j.started_at = f.started_at AND j.call_id = f.call_id "
+    "AND j.started_at >= %(start)s AND j.started_at < %(end)s"
+)
+JOURNEY_READY = "SELECT EXISTS (SELECT 1 FROM call_journey_state WHERE follow_up_days = %(follow)s) AS ok"
+
+
+def _journey_ready(cur, params: dict) -> bool:
+    cur.execute("SELECT to_regclass('public.call_journey_state') IS NOT NULL AS present")
+    if not one(cur)["present"]:
+        return False
+    cur.execute(JOURNEY_READY, params)
+    return bool(one(cur)["ok"])
+
+
+def _followup_fast(cur, outcome: str, params: dict, filtered: sql.Composable) -> dict:
+    row = one(
+        _run(
+            cur,
+            sql.SQL(
+                "WITH f AS ({filtered}) SELECT count(*) AS total, "
+                "count(*) FILTER (WHERE j.callback_24h) AS callback_24h, "
+                "count(*) FILTER (WHERE j.callback_7d) AS callback_7d, "
+                "count(*) FILTER (WHERE j.booked_7d) AS booked_7d "
+                "FROM f {join} WHERE f.outcome = %(origin)s "
+                "AND f.started_at <= {horizon} - make_interval(days => %(follow)s)"
+            ).format(filtered=filtered, join=JOURNEY_JOIN, horizon=LATEST_CALL),
+            {**params, "origin": outcome},
+        )
+    )
+    return dict(row)
+
+
 def _run(cur, query, params: dict):
     cur.execute(query, params)
     return cur
@@ -655,6 +688,20 @@ JOURNEYS = sql.SQL(
     "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS days "
     "FROM (SELECT calls_to_book, floor(extract(epoch FROM booked_at - first_at) / 86400)::int AS d FROM j) x)"
 )
+JOURNEYS_FAST = sql.SQL(
+    "WITH f AS ({filtered}), t AS (SELECT least(calls_to_book, 5)::int AS calls, "
+    "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS days "
+    "FROM (SELECT j.calls_to_book, j.days_to_book AS d FROM f {join} WHERE j.first_booking) x)"
+)
+OPEN_LEAD = sql.SQL(
+    "f.outcome = 'qualified_lead' AND NOT EXISTS ("
+    "SELECT 1 FROM calls b WHERE b.caller_number_hash = f.caller_number_hash AND b.outcome = 'booked' "
+    "AND b.started_at >= f.started_at AND (%(incl)s OR NOT b.is_pseudo))"
+)
+RETURNING = sql.SQL(
+    "EXISTS (SELECT 1 FROM calls a WHERE a.caller_number_hash = f.caller_number_hash "
+    "AND a.started_at < f.started_at AND (%(incl)s OR NOT a.is_pseudo))"
+)
 
 
 def get_insights(f: Filters) -> dict:
@@ -666,6 +713,14 @@ def get_insights(f: Filters) -> dict:
     )
     with cursor() as cur:
         cur.execute("SET LOCAL statement_timeout = '20s'")
+        fast = _journey_ready(cur, params)
+        join = JOURNEY_JOIN if fast else sql.SQL("")
+        open_lead = sql.SQL("f.outcome = 'qualified_lead' AND NOT j.booked_later") if fast else OPEN_LEAD
+        returning = sql.SQL("j.is_returning") if fast else RETURNING
+        followup = _followup_fast if fast else _followup
+        journey_sql = (
+            JOURNEYS_FAST.format(filtered=filtered, join=JOURNEY_JOIN) if fast else JOURNEYS.format(filtered=filtered)
+        )
         duration = _rows(
             cur,
             sql.SQL(
@@ -698,19 +753,18 @@ def get_insights(f: Filters) -> dict:
         sources = _rows(
             cur,
             sql.SQL(
-                "WITH f AS ({filtered}), x AS (SELECT f.*, f.outcome = 'qualified_lead' AND NOT EXISTS ("
-                "SELECT 1 FROM calls b WHERE b.caller_number_hash = f.caller_number_hash AND b.outcome = 'booked' "
-                "AND b.started_at >= f.started_at AND (%(incl)s OR NOT b.is_pseudo)) AS is_open FROM f), "
-                "y AS (SELECT x.*, CASE WHEN is_open THEN row_number() OVER ("
-                "PARTITION BY is_open, COALESCE(caller_number_hash, call_id) "
-                "ORDER BY started_at DESC, call_id) END AS rn "
-                "FROM x) "
-                "SELECT source_id, source, count(*) AS calls, "
+                "WITH f AS ({filtered}), o AS (SELECT DISTINCT ON (COALESCE(f.caller_number_hash, f.call_id)) "
+                "f.source_id FROM f {join} WHERE {open_lead} "
+                "ORDER BY COALESCE(f.caller_number_hash, f.call_id), f.started_at DESC, f.call_id), "
+                "oc AS (SELECT source_id, count(*) AS open_leads FROM o GROUP BY 1), "
+                "s AS (SELECT source_id, source, count(*) AS calls, "
                 "count(*) FILTER (WHERE answered) AS answered, count(*) FILTER (WHERE outcome = 'booked') AS booked, "
                 "count(*) FILTER (WHERE outcome = 'qualified_lead') AS qualified_leads, "
-                "count(*) FILTER (WHERE is_open AND rn = 1) AS open_leads, "
-                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM y GROUP BY 1, 2 ORDER BY 3 DESC"
-            ).format(filtered=filtered),
+                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM f GROUP BY 1, 2) "
+                "SELECT s.source_id, s.source, s.calls, s.answered, s.booked, s.qualified_leads, "
+                "COALESCE(oc.open_leads, 0) AS open_leads, s.revenue "
+                "FROM s LEFT JOIN oc USING (source_id) ORDER BY s.calls DESC, s.source_id"
+            ).format(filtered=filtered, open_lead=open_lead, join=join),
             params,
         )
         heatmap = _rows(
@@ -723,15 +777,15 @@ def get_insights(f: Filters) -> dict:
             ).format(filtered=filtered),
             params,
         )
-        missed = _followup(cur, "missed", params, filtered)
-        voicemail = _followup(cur, "voicemail", params, filtered)
+        missed = followup(cur, "missed", params, filtered)
+        voicemail = followup(cur, "voicemail", params, filtered)
         journeys: dict[str, list[dict]] = {"calls": [], "days": []}
         for row in _rows(
             cur,
             sql.SQL(
                 "{j} SELECT calls, days, count(*) AS count FROM t GROUP BY GROUPING SETS ((calls), (days)) "
                 "ORDER BY calls, days"
-            ).format(j=JOURNEYS.format(filtered=filtered)),
+            ).format(j=journey_sql),
             params,
         ):
             kind, key = ("calls", row["calls"]) if row["calls"] is not None else ("days", row["days"])
@@ -744,10 +798,9 @@ def get_insights(f: Filters) -> dict:
                 "WITH f AS ({filtered}) SELECT is_returning, count(*) AS calls, "
                 "count(*) FILTER (WHERE outcome = 'booked') AS booked, "
                 "COALESCE(sum(revenue_usd), 0)::float8 AS revenue "
-                "FROM (SELECT f.*, EXISTS (SELECT 1 FROM calls a WHERE a.caller_number_hash = f.caller_number_hash "
-                "AND a.started_at < f.started_at AND (%(incl)s OR NOT a.is_pseudo)) AS is_returning FROM f "
+                "FROM (SELECT f.*, {returning} AS is_returning FROM f {join} "
                 "WHERE f.answered) t GROUP BY 1 ORDER BY 1"
-            ).format(filtered=filtered),
+            ).format(filtered=filtered, returning=returning, join=join),
             params,
         )
         values = _rows(
