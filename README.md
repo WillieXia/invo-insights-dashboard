@@ -40,6 +40,16 @@ All times are UTC. "Now" is the latest call in the data, not the wall clock, so 
 
 If any step fails, the whole load rolls back and the previous data stays. `data/` is git-ignored and never committed.
 
+### Hourly batches
+New calls can arrive as often as every hour without a full reload. Drop each batch as a CSV with the same columns as `calls.csv` into `data/incoming/`, then run `scripts/load.ps1 -Incoming`. Each file is loaded by `sql/02_load_batch.sql` in its own transaction:
+
+- **Only once:** `raw.load_batches` records every file by name, so re-running skips files already loaded and a failed run can simply be repeated. Name each file uniquely, for example `calls_2026-11-01T14.csv`.
+- **One at a time:** each batch locks `calls` against other writers (readers are not blocked), so overlapping runs wait for each other.
+- **Append, then replace changed calls:** the batch is appended to `raw.calls`. Every call it mentions is deleted from `calls` and re-inserted from its newest raw version across all files ever loaded, so a correction that arrives hours later still wins. `HEADER match` rejects a file whose columns are out of order.
+- **Aggregates in the same transaction:** `calls_daily` follows through its triggers. `call_journey` is recomputed only for the callers in the batch, both pseudo scopes, using the same `call_journey_source` view as the full rebuild; if it was already stale it is rebuilt in full instead. The load audit is recomputed afterwards. If any step fails, nothing from that batch is applied.
+- **Full reloads:** `scripts/load.ps1` (with or without `-Pseudo`) clears `raw.load_batches` and re-applies every file in `data/incoming/` after the full load, so a reload never loses hourly data.
+- **Check:** `scripts/ci/check_batches.ps1` (run in CI) loads the fixture once in full and once as a base file plus four hourly batches, with a stale journey table in between, and requires `calls`, `calls_daily`, `call_journey` and the load audit to match exactly.
+
 ## API
 | Endpoint | Returns |
 |---|---|
@@ -72,7 +82,7 @@ The data has campaign budgets, not billed spend, so spend is an estimate: each c
 ## Pseudo data
 We are working with pseudo data: synthetic calls marked with `is_pseudo = true`, covering two years before the real data starts and every day of the real data, so recent ranges carry stress-test volume too.
 
-Run `scripts/load.ps1 -Pseudo` (real plus pseudo) or `scripts/load.ps1 -PseudoOnly` (pseudo only). `scripts/gen_pseudo.py` writes the rows to the git-ignored `pseudo/`.
+Run `scripts/load.ps1 -Pseudo` (real plus pseudo) or `scripts/load.ps1 -PseudoOnly` (pseudo only). Pseudo data is always loaded in full; hourly batches are real data only. `scripts/gen_pseudo.py` writes the rows to the git-ignored `pseudo/`.
 
 What the pseudo data contains:
 - 730 days of history before the real data (2024-09-01 to 2026-08-31), then every real-data day through the last real call, alongside the real calls

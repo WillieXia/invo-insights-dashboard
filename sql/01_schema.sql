@@ -90,26 +90,6 @@ CREATE TABLE IF NOT EXISTS calls_daily (
 CREATE UNIQUE INDEX IF NOT EXISTS calls_daily_grain_idx ON calls_daily
     (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo) NULLS NOT DISTINCT;
 
-CREATE TABLE IF NOT EXISTS calls_meta (
-    id boolean PRIMARY KEY DEFAULT true CHECK (id),
-    version bigint NOT NULL DEFAULT 0,
-    first_call timestamptz,
-    last_call timestamptz,
-    first_real timestamptz,
-    last_real timestamptz,
-    real_calls bigint NOT NULL DEFAULT 0 CHECK (real_calls >= 0),
-    pseudo_calls bigint NOT NULL DEFAULT 0 CHECK (pseudo_calls >= 0),
-    unattributed_real_calls bigint NOT NULL DEFAULT 0 CHECK (unattributed_real_calls >= 0),
-    unattributed_pseudo_calls bigint NOT NULL DEFAULT 0 CHECK (unattributed_pseudo_calls >= 0),
-    has_pseudo boolean GENERATED ALWAYS AS (pseudo_calls > 0) STORED,
-    unattributed_any boolean GENERATED ALWAYS AS (unattributed_real_calls + unattributed_pseudo_calls > 0) STORED,
-    unattributed_real boolean GENERATED ALWAYS AS (unattributed_real_calls > 0) STORED,
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS calls_started_at_call_id_idx ON calls (started_at DESC, call_id DESC);
-CREATE INDEX IF NOT EXISTS calls_real_started_idx ON calls (started_at DESC, call_id DESC) WHERE NOT is_pseudo;
-
 
 CREATE TABLE IF NOT EXISTS load_audit (
     check_name text PRIMARY KEY,
@@ -183,154 +163,12 @@ BEGIN
     IF pg_trigger_depth() > 1 OR current_setting('invo.rollup_rebuild', true) = 'on' THEN
         RETURN NULL;
     END IF;
-    RAISE EXCEPTION '% is maintained by triggers on calls and cannot be written directly', TG_TABLE_NAME
-        USING HINT = format('Change calls instead, or rebuild %s with sql/02_rollup.sql.', TG_TABLE_NAME);
+    RAISE EXCEPTION 'calls_daily is maintained by triggers on calls and cannot be written directly'
+        USING HINT = 'Change calls instead, or rebuild calls_daily with sql/02_rollup.sql.';
 END
 $fn$;
 
 REVOKE ALL ON FUNCTION calls_daily_guard() FROM PUBLIC;
-
-CREATE OR REPLACE FUNCTION calls_meta_recompute() RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
-BEGIN
-    PERFORM 1 FROM calls_meta WHERE id FOR UPDATE;
-    UPDATE calls_meta m SET
-        version = m.version + 1,
-        first_call = c.first_call,
-        last_call = c.last_call,
-        first_real = c.first_real,
-        last_real = c.last_real,
-        real_calls = c.real_calls,
-        pseudo_calls = c.pseudo_calls,
-        unattributed_real_calls = c.unattributed_real_calls,
-        unattributed_pseudo_calls = c.unattributed_pseudo_calls,
-        updated_at = now()
-    FROM (
-        SELECT min(started_at) AS first_call, max(started_at) AS last_call,
-               min(started_at) FILTER (WHERE NOT is_pseudo) AS first_real,
-               max(started_at) FILTER (WHERE NOT is_pseudo) AS last_real,
-               count(*) FILTER (WHERE NOT is_pseudo) AS real_calls,
-               count(*) FILTER (WHERE is_pseudo) AS pseudo_calls,
-               count(*) FILTER (WHERE campaign_id IS NULL AND NOT is_pseudo) AS unattributed_real_calls,
-               count(*) FILTER (WHERE campaign_id IS NULL AND is_pseudo) AS unattributed_pseudo_calls
-        FROM calls
-    ) c
-    WHERE m.id;
-END
-$fn$;
-
-REVOKE ALL ON FUNCTION calls_meta_recompute() FROM PUBLIC;
-
-CREATE OR REPLACE FUNCTION calls_meta_apply() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
-DECLARE
-    cols constant text := 'started_at, is_pseudo, campaign_id';
-    changed text;
-    unchanged boolean;
-    d record;
-    m record;
-    new_real bigint;
-    new_pseudo bigint;
-    new_first_real timestamptz;
-    new_last_real timestamptz;
-    new_first timestamptz;
-    new_last timestamptz;
-BEGIN
-    IF TG_OP = 'TRUNCATE' THEN
-        UPDATE calls_meta SET version = version + 1, first_call = NULL, last_call = NULL, first_real = NULL,
-            last_real = NULL, real_calls = 0, pseudo_calls = 0, unattributed_real_calls = 0,
-            unattributed_pseudo_calls = 0, updated_at = now()
-        WHERE id;
-        RETURN NULL;
-    ELSIF TG_OP = 'INSERT' THEN
-        changed := format('SELECT %s, 1 AS sign FROM new_rows', cols);
-    ELSIF TG_OP = 'DELETE' THEN
-        changed := format('SELECT %s, -1 AS sign FROM old_rows', cols);
-    ELSE
-        EXECUTE format('SELECT NOT EXISTS (SELECT %1$s FROM new_rows EXCEPT ALL SELECT %1$s FROM old_rows)', cols)
-            INTO unchanged;
-        IF unchanged THEN
-            RETURN NULL;
-        END IF;
-        changed := format('SELECT %1$s, 1 AS sign FROM new_rows UNION ALL SELECT %1$s, -1 FROM old_rows', cols);
-    END IF;
-    EXECUTE format($q$
-        SELECT count(*) AS changed_rows,
-               COALESCE(sum(sign) FILTER (WHERE NOT is_pseudo), 0) AS real_calls,
-               COALESCE(sum(sign) FILTER (WHERE is_pseudo), 0) AS pseudo_calls,
-               COALESCE(sum(sign) FILTER (WHERE campaign_id IS NULL AND NOT is_pseudo), 0) AS unattributed_real,
-               COALESCE(sum(sign) FILTER (WHERE campaign_id IS NULL AND is_pseudo), 0) AS unattributed_pseudo,
-               min(started_at) FILTER (WHERE sign > 0) AS added_first,
-               max(started_at) FILTER (WHERE sign > 0) AS added_last,
-               min(started_at) FILTER (WHERE sign > 0 AND NOT is_pseudo) AS added_first_real,
-               max(started_at) FILTER (WHERE sign > 0 AND NOT is_pseudo) AS added_last_real,
-               min(started_at) FILTER (WHERE sign < 0) AS removed_first,
-               max(started_at) FILTER (WHERE sign < 0) AS removed_last,
-               min(started_at) FILTER (WHERE sign < 0 AND NOT is_pseudo) AS removed_first_real,
-               max(started_at) FILTER (WHERE sign < 0 AND NOT is_pseudo) AS removed_last_real
-        FROM (%s) s
-    $q$, changed) INTO d;
-    IF d.changed_rows = 0 THEN
-        RETURN NULL;
-    END IF;
-
-    SELECT * INTO m FROM calls_meta WHERE id FOR UPDATE;
-    new_real := m.real_calls + d.real_calls;
-    new_pseudo := m.pseudo_calls + d.pseudo_calls;
-    IF new_real < 0 OR new_pseudo < 0 OR m.unattributed_real_calls + d.unattributed_real < 0
-       OR m.unattributed_pseudo_calls + d.unattributed_pseudo < 0 THEN
-        RAISE WARNING 'calls_meta no longer matched calls; recomputed it from calls';
-        PERFORM calls_meta_recompute();
-        RETURN NULL;
-    END IF;
-
-    IF new_real = 0 THEN
-        new_first_real := NULL;
-        new_last_real := NULL;
-    ELSIF d.removed_first_real <= m.first_real OR d.removed_last_real >= m.last_real THEN
-        SELECT min(c.started_at), max(c.started_at) INTO new_first_real, new_last_real FROM calls c WHERE NOT c.is_pseudo;
-    ELSE
-        new_first_real := LEAST(m.first_real, d.added_first_real);
-        new_last_real := GREATEST(m.last_real, d.added_last_real);
-    END IF;
-
-    IF new_pseudo = 0 THEN
-        new_first := new_first_real;
-        new_last := new_last_real;
-    ELSIF d.removed_first <= m.first_call OR d.removed_last >= m.last_call THEN
-        SELECT min(c.started_at), max(c.started_at) INTO new_first, new_last FROM calls c;
-    ELSE
-        new_first := LEAST(m.first_call, d.added_first);
-        new_last := GREATEST(m.last_call, d.added_last);
-    END IF;
-
-    UPDATE calls_meta SET
-        version = version + 1,
-        first_call = new_first,
-        last_call = new_last,
-        first_real = new_first_real,
-        last_real = new_last_real,
-        real_calls = new_real,
-        pseudo_calls = new_pseudo,
-        unattributed_real_calls = unattributed_real_calls + d.unattributed_real,
-        unattributed_pseudo_calls = unattributed_pseudo_calls + d.unattributed_pseudo,
-        updated_at = now()
-    WHERE id;
-    RETURN NULL;
-END
-$fn$;
-
-REVOKE ALL ON FUNCTION calls_meta_apply() FROM PUBLIC;
-
-CREATE OR REPLACE FUNCTION calls_meta_bump() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
-BEGIN
-    UPDATE calls_meta SET version = version + 1, updated_at = now() WHERE id;
-    RETURN NULL;
-END
-$fn$;
-
-REVOKE ALL ON FUNCTION calls_meta_bump() FROM PUBLIC;
 
 DO $$
 BEGIN
@@ -357,28 +195,6 @@ BEGIN
     WHERE NOT EXISTS (SELECT 1 FROM calls_daily)
     GROUP BY 1, 2, 3, 4, 5, 6, 7;
 
-    CREATE OR REPLACE TRIGGER calls_meta_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON calls_meta
-        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
-
-    CREATE OR REPLACE TRIGGER calls_meta_on_insert AFTER INSERT ON calls
-        REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
-    CREATE OR REPLACE TRIGGER calls_meta_on_delete AFTER DELETE ON calls
-        REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
-    CREATE OR REPLACE TRIGGER calls_meta_on_update AFTER UPDATE ON calls
-        REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
-        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
-    CREATE OR REPLACE TRIGGER calls_meta_on_truncate AFTER TRUNCATE ON calls
-        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
-    CREATE OR REPLACE TRIGGER calls_meta_on_campaigns AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON campaigns
-        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_bump();
-    CREATE OR REPLACE TRIGGER calls_meta_on_locations AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON locations
-        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_bump();
-
-    INSERT INTO calls_meta (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
-    IF FOUND THEN
-        PERFORM calls_meta_recompute();
-    END IF;
-
     PERFORM set_config('invo.rollup_rebuild', 'off', true);
 END
 $$;
@@ -402,6 +218,50 @@ CREATE TABLE IF NOT EXISTS call_journey_state (
     built_at timestamptz NOT NULL,
     follow_up_days integer NOT NULL
 );
+
+CREATE OR REPLACE VIEW call_journey_source AS
+WITH scoped AS (
+    SELECT s.include_pseudo, c.call_id, c.caller_number_hash AS h, c.started_at AS t,
+           COALESCE(c.outcome = 'booked', false) AS booked
+    FROM (VALUES (false), (true)) s(include_pseudo)
+    JOIN calls c ON s.include_pseudo OR NOT c.is_pseudo
+), w AS (
+    SELECT include_pseudo, call_id, h, t, booked,
+           min(t) OVER caller AS first_at,
+           max(t) FILTER (WHERE booked) OVER caller AS last_booked,
+           count(*) OVER (caller_time RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS calls_upto,
+           count(*) OVER (caller_time RANGE BETWEEN CURRENT ROW AND CURRENT ROW) AS peers,
+           count(*) FILTER (WHERE booked) OVER (caller_time RANGE BETWEEN CURRENT ROW AND CURRENT ROW) AS booked_peers,
+           count(*) OVER (caller_time RANGE BETWEEN CURRENT ROW AND INTERVAL '24 hours' FOLLOWING) AS within_24h,
+           count(*) OVER (caller_time RANGE BETWEEN CURRENT ROW AND INTERVAL '7 days' FOLLOWING) AS within_7d,
+           count(*) FILTER (WHERE booked)
+               OVER (caller_time RANGE BETWEEN CURRENT ROW AND INTERVAL '7 days' FOLLOWING) AS booked_within_7d,
+           row_number() OVER (PARTITION BY include_pseudo, h, booked ORDER BY t, call_id) AS booking_rank
+    FROM scoped
+    WINDOW caller AS (PARTITION BY include_pseudo, h), caller_time AS (PARTITION BY include_pseudo, h ORDER BY t)
+)
+SELECT include_pseudo,
+       t AS started_at,
+       call_id,
+       h AS caller_number_hash,
+       h IS NOT NULL AND first_at < t AS is_returning,
+       h IS NOT NULL AND COALESCE(last_booked >= t, false) AS booked_later,
+       h IS NOT NULL AND within_24h > peers AS callback_24h,
+       h IS NOT NULL AND within_7d > peers AS callback_7d,
+       h IS NOT NULL AND booked_within_7d > booked_peers AS booked_7d,
+       h IS NOT NULL AND booked AND booking_rank = 1 AS first_booking,
+       CASE WHEN h IS NOT NULL AND booked AND booking_rank = 1 THEN calls_upto END AS calls_to_book,
+       CASE WHEN h IS NOT NULL AND booked AND booking_rank = 1
+            THEN floor(extract(epoch FROM t - first_at) / 86400)::int END AS days_to_book
+FROM w;
+
+CREATE TABLE IF NOT EXISTS raw.load_batches (
+    source_file text PRIMARY KEY,
+    rows integer NOT NULL,
+    loaded_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS raw_calls_real_call_id_idx ON raw.calls (call_id) WHERE NOT is_pseudo;
 
 CREATE OR REPLACE FUNCTION call_journey_stale() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$
@@ -443,4 +303,3 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA raw GRANT USAGE ON SEQUENCES TO pipeline_role
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dashboard_role;
 
 REVOKE INSERT, DELETE, TRUNCATE ON calls_daily FROM pipeline_role;
-REVOKE INSERT, DELETE, TRUNCATE ON calls_meta FROM pipeline_role;
