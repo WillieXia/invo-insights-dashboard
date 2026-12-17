@@ -2,25 +2,21 @@ import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, X
 import { formatBucket } from "../format";
 import type { Granularity, SourceHistoryPoint } from "../types";
 
+import { OTHER_KEY as OTHER, OTHER_NAME, SOURCE_PALETTE as PALETTE, TOP_SOURCES as TOP } from "./sourceColors";
+
 export type SourceMetric = "calls" | "answered" | "booked" | "qualified_leads";
 
-const TOP = 6;
-const OTHER = "__other__";
-const PALETTE = ["#0d9488", "#6366f1", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#94a3b8"];
 const count = new Intl.NumberFormat("en-US");
 
 interface Props {
-  id: string;
-  title: string;
   metric: SourceMetric;
   rows: SourceHistoryPoint[] | null;
   granularity: Granularity;
-  onClose: () => void;
 }
 
-export function SourceHistory({ id, title, metric, rows, granularity, onClose }: Props) {
+export function SourceTrend({ metric, rows, granularity }: Props) {
   const totals = new Map<string, number>();
-  const names = new Map<string, string>([[OTHER, "Other sources"]]);
+  const names = new Map<string, string>([[OTHER, OTHER_NAME]]);
   for (const r of rows ?? []) {
     totals.set(r.source_id, (totals.get(r.source_id) ?? 0) + r[metric]);
     names.set(r.source_id, r.source);
@@ -42,21 +38,18 @@ export function SourceHistory({ id, title, metric, rows, granularity, onClose }:
     key === OTHER ? ranked.slice(TOP).reduce((sum, [, n]) => sum + n, 0) : (totals.get(key) ?? 0);
 
   return (
-    <section className="card metric-history" id={id} aria-label={`${title} by source`}>
+    <section className="card detail-card" aria-label="Over time, by source">
       <header className="card-header">
-        <h2>
-          {title} by source <span className="card-hint">{granularity === "hour" ? "by hour" : "by day"} · UTC</span>
-        </h2>
-        <button type="button" className="history-close" onClick={onClose}>
-          Close
-        </button>
+        <h3>
+          Over time <span className="card-hint">{granularity === "hour" ? "by hour" : "by day"} · UTC</span>
+        </h3>
       </header>
       {rows === null ? (
         <div className="skeleton chart-skeleton" />
       ) : grand === 0 ? (
         <p className="empty">No calls for this step with the current filters.</p>
       ) : (
-        <ResponsiveContainer width="100%" height={280}>
+        <ResponsiveContainer width="100%" height={310}>
           <AreaChart data={points} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="#e3efed" />
             <XAxis
@@ -69,6 +62,9 @@ export function SourceHistory({ id, title, metric, rows, granularity, onClose }:
             />
             <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#5f7f7a" }} axisLine={false} tickLine={false} width={40} />
             <Tooltip
+              contentStyle={{ padding: "6px 8px", fontSize: 11, lineHeight: 1.3 }}
+              itemStyle={{ padding: 0, fontSize: 11 }}
+              labelStyle={{ fontSize: 11, marginBottom: 2 }}
               labelFormatter={(v, payload) => {
                 const total = Number(payload?.[0]?.payload?.total ?? 0);
                 return `${formatBucket(String(v), granularity, true)} · ${count.format(total)} total`;

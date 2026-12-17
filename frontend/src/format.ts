@@ -3,6 +3,7 @@ import type { Granularity } from "./types";
 export function formatBucket(iso: string, granularity: Granularity, withYear = false): string {
   const d = new Date(iso);
   const day = d.toLocaleDateString("en-US", {
+    ...(withYear ? { weekday: "short" } : {}),
     month: "short",
     day: "numeric",
     ...(withYear ? { year: "numeric" } : {}),

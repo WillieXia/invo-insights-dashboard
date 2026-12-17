@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Bar,
   CartesianGrid,
   ComposedChart,
   Legend,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -12,13 +13,16 @@ import {
   YAxis,
 } from "recharts";
 import { formatBucket } from "../format";
+import { movingAverage, zoomSlice } from "../series";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
-import type { Granularity, VolumePoint } from "../types";
+import type { Granularity, SourceOutcomes, VolumePoint } from "../types";
+import { OutcomesBySourceChart } from "./OutcomesBySource";
 
 interface Props {
   data: VolumePoint[] | null;
   granularity: Granularity;
   realStart: string | null;
+  sources: SourceOutcomes[] | null;
 }
 
 type SeriesKey = "calls" | (typeof OUTCOMES)[number];
@@ -27,6 +31,8 @@ const ORDER: SeriesKey[] = ["calls", ...OUTCOMES];
 const NAMES: Record<SeriesKey, string> = { calls: "Calls", ...OUTCOME_LABELS };
 const COLORS: Record<SeriesKey, string> = { calls: "#ccefe9", ...OUTCOME_COLORS, unknown: "#64748b" };
 
+const WINDOWS: Record<Granularity, number> = { day: 7, hour: 24 };
+const WINS: SeriesKey[] = ["booked", "qualified_lead"];
 const BUCKET_MS: Record<Granularity, number> = { hour: 3_600_000, day: 86_400_000 };
 const count = new Intl.NumberFormat("en-US");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -41,12 +47,29 @@ function boundaryBucket(data: VolumePoint[], granularity: Granularity, realStart
   return hit && hit.bucket !== data[0].bucket ? hit.bucket : null;
 }
 
-export function CallTrend({ data, granularity, realStart }: Props) {
+export function CallTrend({ data, granularity, realStart, sources }: Props) {
+  const [view, setView] = useState<"time" | "source">("time");
   const [hidden, setHidden] = useState<Set<SeriesKey>>(new Set());
   const boundary = data ? boundaryBucket(data, granularity, realStart) : null;
-  const points = data ?? [];
+  const [zoom, setZoom] = useState<{ from: string; to: string } | null>(null);
+  const [drag, setDrag] = useState<{ from: string; to: string } | null>(null);
+  const [smooth, setSmooth] = useState(false);
+  useEffect(() => {
+    setZoom(null);
+    setDrag(null);
+  }, [data]);
+  const all = data ?? [];
+  const points = useMemo(() => {
+    const base = smooth ? movingAverage(all, [...OUTCOMES], WINDOWS[granularity]) : all;
+    return zoom ? zoomSlice(base, zoom.from, zoom.to) : base;
+  }, [all, smooth, granularity, zoom]);
+  const showWinsOnly = () => setHidden(new Set(OUTCOMES.filter((o) => !WINS.includes(o))));
+  const finishDrag = () => {
+    if (drag && drag.from !== drag.to) setZoom(drag);
+    setDrag(null);
+  };
   const totals = Object.fromEntries(
-    ORDER.map((k) => [k, points.reduce((sum, p) => sum + p[k], 0)]),
+    ORDER.map((k) => [k, all.reduce((sum, p) => sum + p[k], 0)]),
   ) as Record<SeriesKey, number>;
   const toggle = (key: SeriesKey) =>
     setHidden((h) => {
@@ -62,29 +85,80 @@ export function CallTrend({ data, granularity, realStart }: Props) {
       dataKey={key}
       name={NAMES[key]}
       stroke={COLORS[key]}
-      strokeWidth={key === "booked" ? 3 : 2}
+      strokeWidth={key === "booked" ? 3.5 : 2.5}
       dot={false}
+      activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff" }}
       hide={hidden.has(key)}
       isAnimationActive={false}
     />
   );
 
   return (
-    <section className="card" id="trend" aria-label="Calls and outcomes over time">
+    <section className="card" id="trend" aria-label="Calls and outcomes">
       <header className="card-header">
         <h2>
-          Calls by outcome{" "}
-          <span className="card-hint">{granularity === "hour" ? "by hour" : "by day"} · UTC</span>
+          {view === "time" ? "Calls by outcome" : "Outcomes by source"}{" "}
+          <span className="card-hint">{view === "time" ? `${granularity === "hour" ? "by hour" : "by day"} · UTC` : "share of each source's calls on hover"}</span>
         </h2>
-        <span className="muted">Click a legend item to hide or show it</span>
+        <div className="trend-controls">
+          <div className="segmented" role="group" aria-label="Chart view">
+            <button type="button" aria-pressed={view === "time"} onClick={() => setView("time")}>
+              Over time
+            </button>
+            <button type="button" aria-pressed={view === "source"} onClick={() => setView("source")}>
+              By source
+            </button>
+          </div>
+        </div>
       </header>
+      {view === "source" ? (
+        <OutcomesBySourceChart data={sources} />
+      ) : (
+        <>
+      <div className="trend-toolbar">
+        <div className="trend-controls">
+          <div className="segmented" role="group" aria-label="Which outcomes to show">
+            <button type="button" aria-pressed={hidden.size === 0} onClick={() => setHidden(new Set())}>
+              All outcomes
+            </button>
+            <button type="button" aria-pressed={WINS.every((k) => !hidden.has(k)) && hidden.size === OUTCOMES.length - WINS.length} onClick={showWinsOnly}>
+              Wins only
+            </button>
+          </div>
+          <button type="button" className="pill-toggle" aria-pressed={smooth} onClick={() => setSmooth((v) => !v)}>
+            {WINDOWS[granularity]}-{granularity === "day" ? "day" : "hour"} average
+          </button>
+          {zoom && (
+            <button type="button" className="pill-toggle is-reset" onClick={() => setZoom(null)}>
+              Reset zoom
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="trend-hint">
+        {zoom ? "Zoomed in. " : ""}Drag across the chart to zoom into a stretch of time. Click a legend item to hide or show it.
+        {smooth ? " Lines show a moving average; bars show the actual calls." : ""}
+      </p>
       {data === null ? (
         <div className="skeleton chart-skeleton" />
       ) : data.length === 0 ? (
         <p className="empty">No calls in this range.</p>
       ) : (
-        <ResponsiveContainer width="100%" height={340}>
-          <ComposedChart data={points} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+        <ResponsiveContainer width="100%" height={380}>
+          <ComposedChart
+            data={points}
+            margin={{ top: 8, right: 16, bottom: 4, left: 0 }}
+            onMouseDown={(state) => {
+              const label = state?.activeLabel;
+              if (label !== undefined) setDrag({ from: String(label), to: String(label) });
+            }}
+            onMouseMove={(state) => {
+              const label = state?.activeLabel;
+              if (drag && label !== undefined) setDrag({ ...drag, to: String(label) });
+            }}
+            onMouseUp={finishDrag}
+            onMouseLeave={() => setDrag(null)}
+          >
             <CartesianGrid vertical={false} stroke="#e3efed" />
             <XAxis
               dataKey="bucket"
@@ -108,6 +182,7 @@ export function CallTrend({ data, granularity, realStart }: Props) {
               formatter={(value, name, item) => {
                 const point = item?.payload as VolumePoint | undefined;
                 const v = Number(value);
+                if (smooth && name !== NAMES.calls) return [`${v.toFixed(1)} per ${granularity}`, name];
                 if (name === NAMES.calls || !point?.calls) return [count.format(v), name];
                 return [`${count.format(v)} (${pct(v / point.calls)} of calls)`, name];
               }}
@@ -151,8 +226,13 @@ export function CallTrend({ data, granularity, realStart }: Props) {
               isAnimationActive={false}
             />
             {OUTCOMES.map((o) => line(o))}
+            {drag && drag.from !== drag.to && (
+              <ReferenceArea yAxisId="count" x1={drag.from} x2={drag.to} fill="#0d9488" fillOpacity={0.12} stroke="#0d9488" strokeOpacity={0.4} />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
+      )}
+        </>
       )}
     </section>
   );

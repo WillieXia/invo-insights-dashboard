@@ -4,14 +4,12 @@ Inbound call insights for a marketing manager: which marketing sources bring in 
 
 ## What the dashboard shows
 - **Headline:** booked revenue, booked revenue per call (with a hover showing the formula), and the top five sources with ROAS.
-- **Call funnel:** calls received → answered → booked or qualified, not booked. Click a step to see its history split by source. Each step is compared with the same number of days just before the range (for example, "vs prior 7 days"). When the range ends on the latest, partial day, both windows stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. If the prior window starts before the loaded data, the card shows "No prior data"
-- **Calls by outcome:** calls per day or hour with one line per outcome; the legend shows each outcome's share and count
+- **Call funnel:** calls received → answered → booked or qualified, not booked. Click a step to see its share by source as a donut next to each source's trend over the range. Each step is compared with the same number of days just before the range (for example, "vs prior 7 days"). When the range ends on the latest, partial day, both windows stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. If the prior window starts before the loaded data, the card shows "No prior data"
+- **Calls by outcome:** calls per day or hour with one line per outcome and a 7-day or 24-hour moving average; drag to zoom, or switch to a by-source view of outcomes per marketing source
 - **Ad spend & return:** estimated ad spend, ad cost per lead call, ad cost per booking and ROAS, each with prior-period change and a click-to-expand history
 - **Return by source:** spend, revenue, ROAS and costs per source, with hover definitions
-- **Outcomes by marketing source:** outcome counts per campaign; hover shows each outcome's share of that source
 - **Offices map:** office pins on a US map sized by revenue; hover for revenue, spend, ROAS, cost per booking, calls, answer and booking rates and agents
 - **Hourly / daily toggle:** next to the filters; hourly is available for ranges up to 31 days and applies to every time chart
-- **Recent calls feed:** time, source, office, outcome, duration and revenue, with "Load more" paging
 - **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source, office and outcome. The filters are kept in the URL, so a view can be shared
 - **Refresh:** automatic every hour, plus a Refresh button
 - **Pseudo data switch:** adds two years of synthetic history for testing (see Pseudo data). It is off by default

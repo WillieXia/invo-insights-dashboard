@@ -2,7 +2,6 @@ export type {
   DataQuality,
   QualityCheck,
   SourceQualityRate,
-  CallRow,
   HistoryPoint,
   FilterOptions,
   LocationOption,

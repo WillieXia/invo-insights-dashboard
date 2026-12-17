@@ -1,8 +1,9 @@
 import type { Delta, DeltaKey } from "../period";
-import type { Granularity, KpiSummary, SourceHistoryPoint } from "../types";
+import type { Granularity, KpiSummary, SourceHistoryPoint, SourceOutcomes } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
-import { SourceHistory } from "./SourceHistory";
-import type { SourceMetric } from "./SourceHistory";
+import { SourceBreakdown } from "./SourceBreakdown";
+import { SourceTrend } from "./SourceTrend";
+import type { SourceMetric } from "./SourceTrend";
 
 const number = new Intl.NumberFormat("en-US");
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
@@ -12,6 +13,7 @@ interface Props {
   deltas: Record<DeltaKey, Delta | null> | null;
   label: string | null;
   emptyText: string;
+  sources: SourceOutcomes[] | null;
   history: SourceHistoryPoint[] | null;
   granularity: Granularity;
   open: SourceMetric | null;
@@ -30,7 +32,7 @@ interface Step {
   goal?: boolean;
 }
 
-export function FunnelStrip({ summary, deltas, label, emptyText, history, granularity, open, onOpen }: Props) {
+export function FunnelStrip({ summary, deltas, label, emptyText, sources, history, granularity, open, onOpen }: Props) {
   const badge = (key: DeltaKey) => (
     <DeltaBadge delta={deltas ? deltas[key] : undefined} label={label} emptyText={emptyText} />
   );
@@ -140,14 +142,18 @@ export function FunnelStrip({ summary, deltas, label, emptyText, history, granul
         ))}
       </section>
       {current && (
-        <SourceHistory
-          id="funnel-history"
-          title={current.title}
-          metric={current.key}
-          rows={history}
-          granularity={granularity}
-          onClose={() => onOpen(null)}
-        />
+        <section className="funnel-detail" id="funnel-history" aria-label={`${current.title} by source`}>
+          <header className="funnel-detail-head">
+            <h2>{current.title} by source</h2>
+            <button type="button" className="history-close" onClick={() => onOpen(null)}>
+              Close
+            </button>
+          </header>
+          <div className="funnel-detail-grid">
+            <SourceBreakdown metric={current.key} rows={sources} title={current.title} />
+            <SourceTrend metric={current.key} rows={history} granularity={granularity} />
+          </div>
+        </section>
       )}
     </>
   );

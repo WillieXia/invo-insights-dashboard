@@ -10,13 +10,9 @@ function withShare(value: unknown, row: SourceOutcomes | undefined): string {
   return `${number.format(count)} (${((count / row.total) * 100).toFixed(1)}%)`;
 }
 
-export function OutcomesBySource({ data }: { data: SourceOutcomes[] | null }) {
+export function OutcomesBySourceChart({ data }: { data: SourceOutcomes[] | null }) {
   return (
-    <section className="card" id="sources" aria-label="Call outcomes by marketing source">
-      <header className="card-header">
-        <h2>Outcomes by source</h2>
-        <span className="muted">Hover a bar for counts and each outcome's share of that source's calls</span>
-      </header>
+    <>
       {data === null ? (
         <div className="skeleton chart-skeleton" />
       ) : data.length === 0 ? (
@@ -57,6 +53,6 @@ export function OutcomesBySource({ data }: { data: SourceOutcomes[] | null }) {
           </BarChart>
         </ResponsiveContainer>
       )}
-    </section>
+    </>
   );
 }

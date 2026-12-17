@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { CallFeed } from "./components/CallFeed";
 import { CallTrend } from "./components/CallTrend";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
 import { FunnelStrip } from "./components/FunnelStrip";
-import type { SourceMetric } from "./components/SourceHistory";
+import type { SourceMetric } from "./components/SourceTrend";
 import { Hero } from "./components/Hero";
 import { OfficeMap } from "./components/OfficeMap";
-import { OutcomesBySource } from "./components/OutcomesBySource";
 import { ReturnBySource } from "./components/ReturnBySource";
 import { SpendStrip } from "./components/SpendStrip";
 import { POLL_BACKGROUND_MS, POLL_VISIBLE_MS, formatUtc, hintLabel, toneOf } from "./diagnostics";
@@ -313,7 +311,7 @@ export default function App() {
           </a>
           <div className="view-tabs segmented" role="group" aria-label="View">
             <button type="button" aria-pressed={tab === "dashboard"} onClick={() => showTab("dashboard")}>
-              Dashboard
+              Overview
             </button>
             <button type="button" aria-pressed={tab === "diagnostics"} onClick={() => showTab("diagnostics")}>
               Diagnostics
@@ -326,7 +324,6 @@ export default function App() {
               </a>
               <a href="#sources">Sources</a>
               <a href="#volume">Volume</a>
-              <a href="#calls">Calls</a>
             </div>
           )}
           <div className="topnav-status">
@@ -419,15 +416,18 @@ export default function App() {
             deltas={comparison?.deltas ?? null}
             label={compareLabel}
             emptyText={comparison?.emptyText ?? ""}
+            sources={bySource}
             history={sourceHistory && sourceHistory.key === historyKey ? sourceHistory.rows : null}
             granularity={volumeGranularity}
             open={funnelOpen}
             onOpen={setFunnelOpen}
           />
+          <span id="sources" />
           <CallTrend
             data={volume}
             granularity={volumeGranularity}
             realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
+            sources={bySource && bySource.filter((x) => x.total > 0)}
           />
           <SpendStrip
             metrics={spend}
@@ -441,9 +441,7 @@ export default function App() {
             valid={valid}
           />
           <ReturnBySource data={bySource} valid={valid} />
-          <OutcomesBySource data={bySource && bySource.filter((s) => s.total > 0)} />
           <OfficeMap data={officeRows} valid={valid} />
-          {requested && requested.from && requested.to && <CallFeed filters={requested} />}
         </main>
       )}
     </div>

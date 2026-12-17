@@ -248,7 +248,6 @@ export function OfficeMap({ data, valid }: { data: OfficeMetrics[] | null; valid
             })}
           </ol>
           {failed && <p className="card-foot">The map outline could not load; pins and the office list are still accurate.</p>}
-          <p className="card-foot">Pins mark each office's time zone, not its street address.</p>
           {unmapped.length > 0 && (
             <p className="card-foot">Not on the map (time zone outside the US): {unmapped.map((o) => o.name).join(", ")}</p>
           )}
