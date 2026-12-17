@@ -112,7 +112,7 @@ function PoolHistory({ data }: { data: Diagnostics }) {
   return (
     <div className="pool-usage">
       <h3 className="pool-usage-title">
-        Usage since API start <span className="card-hint">PEAK CONNECTIONS PER MINUTE, UTC</span>
+        Recent usage <span className="card-hint">PEAK CONNECTIONS PER MINUTE, LAST 3 HOURS, UTC</span>
       </h3>
       {rows.length === 0 ? (
         <p className="empty">No database requests yet.</p>

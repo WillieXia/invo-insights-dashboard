@@ -82,9 +82,9 @@ export function DataQualityCard() {
               })}
             </tbody>
           </table>
-          <h3 className="quality-sub">Flagged rows by marketing source</h3>
+          <h3 className="quality-sub">Rows with a load-time flag, by marketing source</h3>
           {worst.length === 0 ? (
-            <p className="empty">No loaded rows are flagged.</p>
+            <p className="empty">No loaded rows carry a missing-campaign or no-outcome flag.</p>
           ) : (
             <ul className="stage-bars">
               {worst.map((s) => (
