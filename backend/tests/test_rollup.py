@@ -1,9 +1,10 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
+import psycopg
 import pytest
 
 from app import queries
-from app.db import cursor
+from app.db import cursor, one
 from app.filters import Filters
 
 RANGES = [
@@ -116,23 +117,67 @@ def test_rollup_status_is_reported_on_diagnostics(client):
     assert "rollup" in body["rollup"]["message"].lower()
 
 
-def test_rollup_status_flags_an_empty_rollup(monkeypatch):
-    class Cur:
-        def execute(self, *_):
-            pass
+class _Cursor:
+    def __init__(self, rows=None, error=None):
+        self.rows = rows
+        self.error = error
 
-        def fetchone(self):
-            return {"has_calls": True, "has_rollup": False, "calls_day": None, "rollup_day": None}
+    def execute(self, *_):
+        if self.error:
+            raise self.error
 
-    class Ctx:
-        def __enter__(self):
-            return Cur()
+    def fetchall(self):
+        return self.rows
 
-        def __exit__(self, *_):
-            return False
+    def __enter__(self):
+        return self
 
-    monkeypatch.setattr(queries, "cursor", lambda: Ctx())
-    monkeypatch.setattr(queries, "one", lambda cur: cur.fetchone())
-    status = queries.get_rollup_status()
+    def __exit__(self, *_):
+        return False
+
+
+def _status(monkeypatch, rows=None, error=None):
+    monkeypatch.setattr(queries, "cursor", lambda: _Cursor(rows, error))
+    return queries.get_rollup_status()
+
+
+def test_rollup_status_flags_a_missing_pseudo_rollup(monkeypatch):
+    status = _status(
+        monkeypatch,
+        rows=[
+            {"is_pseudo": False, "calls_day": date(2026, 10, 30), "rollup_day": date(2026, 10, 30)},
+            {"is_pseudo": True, "calls_day": date(2026, 8, 31), "rollup_day": None},
+        ],
+    )
     assert status["ok"] is False
-    assert "02_rollup.sql" in status["message"]
+    assert "no pseudo rows" in status["message"]
+
+
+def test_rollup_status_flags_a_stale_rollup(monkeypatch):
+    status = _status(
+        monkeypatch,
+        rows=[
+            {"is_pseudo": False, "calls_day": date(2026, 10, 30), "rollup_day": date(2026, 10, 1)},
+            {"is_pseudo": True, "calls_day": None, "rollup_day": None},
+        ],
+    )
+    assert status["ok"] is False
+    assert "2026-10-01" in status["message"]
+
+
+def test_rollup_status_reports_database_errors_instead_of_failing(monkeypatch):
+    status = _status(monkeypatch, error=psycopg.errors.InsufficientPrivilege("permission denied"))
+    assert status["ok"] is False
+    assert "Could not check" in status["message"]
+
+
+def test_rollup_status_flags_a_missing_table(monkeypatch):
+    status = _status(monkeypatch, error=psycopg.errors.UndefinedTable("no calls_daily"))
+    assert status["ok"] is False
+    assert "does not exist" in status["message"]
+
+
+def test_sessions_bucket_days_in_utc(client):
+    with cursor() as cur:
+        cur.execute("SHOW timezone")
+        assert one(cur)["TimeZone"] == "UTC"

@@ -1,10 +1,11 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 from psycopg import sql
 from psycopg.errors import UndefinedTable
 
-from .db import cursor, one
+from .db import cursor, describe, one
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, UNATTRIBUTED_ID, Filters
 
 STORED_OUTCOMES = tuple(o for o in OUTCOMES if o != "unknown")
@@ -172,38 +173,42 @@ def get_filter_options(include_pseudo: bool) -> dict:
 
 
 ROLLUP_CHECK = """
-SELECT EXISTS (SELECT 1 FROM calls) AS has_calls,
-       EXISTS (SELECT 1 FROM calls_daily) AS has_rollup,
-       (SELECT max(started_at AT TIME ZONE 'UTC')::date FROM calls) AS calls_day,
-       (SELECT max(day) FROM calls_daily) AS rollup_day
+SELECT p.is_pseudo,
+       (SELECT (max(c.started_at) AT TIME ZONE 'UTC')::date FROM calls c WHERE c.is_pseudo = p.is_pseudo) AS calls_day,
+       (SELECT max(d.day) FROM calls_daily d WHERE d.is_pseudo = p.is_pseudo) AS rollup_day
+FROM (VALUES (false), (true)) p(is_pseudo)
+ORDER BY p.is_pseudo
 """
+ROLLUP_FIX = "Run sql/02_rollup.sql (or reload) so calls_daily matches calls."
+
+
+def _rollup_problem(r: dict) -> str | None:
+    kind = "pseudo" if r["is_pseudo"] else "real"
+    if r["calls_day"] is None:
+        return None
+    if r["rollup_day"] is None:
+        return f"calls_daily has no {kind} rows but calls does."
+    if r["rollup_day"] < r["calls_day"]:
+        return f"calls_daily {kind} rows end {r['rollup_day']} but calls runs to {r['calls_day']}."
+    return None
 
 
 def get_rollup_status() -> dict:
     try:
         with cursor() as cur:
             cur.execute(ROLLUP_CHECK)
-            r = one(cur)
+            rows = cur.fetchall()
     except UndefinedTable:
-        return {
-            "ok": False,
-            "message": "calls_daily does not exist. Apply sql/01_schema.sql, then run sql/02_rollup.sql.",
-        }
-    if not r["has_calls"]:
+        return {"ok": False, "message": f"calls_daily does not exist. Apply sql/01_schema.sql. {ROLLUP_FIX}"}
+    except psycopg.Error as error:
+        return {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
+    problems = [p for p in (_rollup_problem(r) for r in rows) if p]
+    if problems:
+        return {"ok": False, "message": " ".join([*problems, "Day-level totals are wrong until fixed.", ROLLUP_FIX])}
+    days = [r["rollup_day"] for r in rows if r["rollup_day"] is not None]
+    if not days:
         return {"ok": True, "message": "No calls loaded."}
-    if not r["has_rollup"]:
-        return {
-            "ok": False,
-            "message": "calls_daily is empty while calls has data. Day-level totals will be wrong "
-            "until sql/02_rollup.sql is run for both pseudo values.",
-        }
-    if r["rollup_day"] < r["calls_day"]:
-        return {
-            "ok": False,
-            "message": f"calls_daily ends {r['rollup_day']} but calls runs to {r['calls_day']}. "
-            "Re-run sql/02_rollup.sql.",
-        }
-    return {"ok": True, "message": f"Daily rollup is current through {r['rollup_day']}."}
+    return {"ok": True, "message": f"Daily rollup is current through {max(days)}."}
 
 
 def get_summary(f: Filters) -> dict:
