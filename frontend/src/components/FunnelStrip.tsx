@@ -1,7 +1,7 @@
 import type { Delta, DeltaKey } from "../period";
 import type { Granularity, KpiSummary, SourceHistoryPoint, SourceOutcomes } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
-import { SourceBreakdown } from "./SourceBreakdown";
+import { SourceBreakdown, rankedSourceIds } from "./SourceBreakdown";
 import { SourceTrend } from "./SourceTrend";
 import type { SourceMetric } from "./SourceTrend";
 
@@ -151,7 +151,7 @@ export function FunnelStrip({ summary, deltas, label, emptyText, sources, histor
           </header>
           <div className="funnel-detail-grid">
             <SourceBreakdown metric={current.key} rows={sources} title={current.title} />
-            <SourceTrend metric={current.key} rows={history} granularity={granularity} />
+            <SourceTrend metric={current.key} rows={history} granularity={granularity} order={rankedSourceIds(sources, current.key)} />
           </div>
         </section>
       )}

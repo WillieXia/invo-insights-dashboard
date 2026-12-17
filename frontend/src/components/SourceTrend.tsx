@@ -12,16 +12,21 @@ interface Props {
   metric: SourceMetric;
   rows: SourceHistoryPoint[] | null;
   granularity: Granularity;
+  order?: string[];
 }
 
-export function SourceTrend({ metric, rows, granularity }: Props) {
+export function SourceTrend({ metric, rows, granularity, order }: Props) {
   const totals = new Map<string, number>();
   const names = new Map<string, string>([[OTHER, OTHER_NAME]]);
   for (const r of rows ?? []) {
     totals.set(r.source_id, (totals.get(r.source_id) ?? 0) + r[metric]);
     names.set(r.source_id, r.source);
   }
-  const ranked = [...totals.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const rankOf = (id: string) => {
+    const at = order ? order.indexOf(id) : -1;
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  const ranked = [...totals.entries()].filter(([, n]) => n > 0).sort((a, b) => rankOf(a[0]) - rankOf(b[0]) || b[1] - a[1]);
   const top = ranked.slice(0, TOP).map(([id]) => id);
   const keys = ranked.length > TOP ? [...top, OTHER] : top;
   const buckets = new Map<string, Record<string, number | string>>();

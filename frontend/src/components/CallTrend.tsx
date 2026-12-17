@@ -55,6 +55,14 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
   const [drag, setDrag] = useState<{ from: string; to: string } | null>(null);
   const [smooth, setSmooth] = useState(false);
   useEffect(() => {
+    const showSources = () => {
+      if (window.location.hash === "#sources") setView("source");
+    };
+    showSources();
+    window.addEventListener("hashchange", showSources);
+    return () => window.removeEventListener("hashchange", showSources);
+  }, []);
+  useEffect(() => {
     setZoom(null);
     setDrag(null);
   }, [data]);
@@ -68,8 +76,9 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
     if (drag && drag.from !== drag.to) setZoom(drag);
     setDrag(null);
   };
+  const visible = zoom ? zoomSlice(all, zoom.from, zoom.to) : all;
   const totals = Object.fromEntries(
-    ORDER.map((k) => [k, all.reduce((sum, p) => sum + p[k], 0)]),
+    ORDER.map((k) => [k, visible.reduce((sum, p) => sum + p[k], 0)]),
   ) as Record<SeriesKey, number>;
   const toggle = (key: SeriesKey) =>
     setHidden((h) => {

@@ -15,7 +15,14 @@ interface Slice {
   detail: string | null;
 }
 
-function valueOf(r: SourceOutcomes, metric: SourceMetric): number {
+export function rankedSourceIds(rows: SourceOutcomes[] | null, metric: SourceMetric): string[] {
+  return (rows ?? [])
+    .filter((r) => metricValue(r, metric) > 0)
+    .sort((a, b) => metricValue(b, metric) - metricValue(a, metric))
+    .map((r) => r.source_id);
+}
+
+function metricValue(r: SourceOutcomes, metric: SourceMetric): number {
   if (metric === "calls") return r.total;
   if (metric === "answered") return r.answered;
   if (metric === "booked") return r.booked;
@@ -30,19 +37,19 @@ function detailOf(r: SourceOutcomes, metric: SourceMetric): string | null {
 }
 
 export function SourceBreakdown({ metric, rows, title }: { metric: SourceMetric; rows: SourceOutcomes[] | null; title: string }) {
-  const ranked = (rows ?? []).filter((r) => valueOf(r, metric) > 0).sort((a, b) => valueOf(b, metric) - valueOf(a, metric));
-  const total = ranked.reduce((sum, r) => sum + valueOf(r, metric), 0);
+  const ranked = (rows ?? []).filter((r) => metricValue(r, metric) > 0).sort((a, b) => metricValue(b, metric) - metricValue(a, metric));
+  const total = ranked.reduce((sum, r) => sum + metricValue(r, metric), 0);
   const slices: Slice[] = ranked.slice(0, TOP_SOURCES).map((r, i) => ({
     key: r.source_id,
     name: r.source,
-    value: valueOf(r, metric),
-    share: valueOf(r, metric) / total,
+    value: metricValue(r, metric),
+    share: metricValue(r, metric) / total,
     color: SOURCE_PALETTE[i],
     detail: detailOf(r, metric),
   }));
   const rest = ranked.slice(TOP_SOURCES);
   if (rest.length) {
-    const value = rest.reduce((sum, r) => sum + valueOf(r, metric), 0);
+    const value = rest.reduce((sum, r) => sum + metricValue(r, metric), 0);
     slices.push({ key: OTHER_KEY, name: OTHER_NAME, value, share: value / total, color: SOURCE_PALETTE[TOP_SOURCES], detail: `${rest.length} sources` });
   }
 
