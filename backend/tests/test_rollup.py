@@ -189,6 +189,7 @@ def test_rollup_status_reports_database_errors_instead_of_failing(monkeypatch):
     status = _status(monkeypatch, error=psycopg.errors.InsufficientPrivilege("permission denied"))
     assert status["ok"] is False
     assert "Could not check" in status["message"]
+    assert "permission denied" not in status["message"]
 
 
 def test_rollup_status_flags_a_missing_table(monkeypatch):
@@ -469,3 +470,14 @@ def test_stop_cancels_a_running_reconciliation(monkeypatch, client):
     assert time.monotonic() - started < 10
     assert reconcile.snapshot().error == "QueryCanceled (details in the server log)"
     assert reconcile._active is None
+
+
+@pytest.mark.parametrize(
+    "raw,expected", [(None, 600.0), ("30", 30.0), ("abc", 600.0), ("0", 600.0), ("-5", 600.0), ("nan", 600.0)]
+)
+def test_reconcile_interval_falls_back_on_bad_values(monkeypatch, raw, expected):
+    if raw is None:
+        monkeypatch.delenv("ROLLUP_RECONCILE_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("ROLLUP_RECONCILE_SECONDS", raw)
+    assert reconcile.interval_seconds() == expected

@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import threading
 import time
@@ -39,8 +40,21 @@ FROM c FULL JOIN d USING (day, is_pseudo)
 """
 
 
+DEFAULT_INTERVAL_SECONDS = 600.0
+
+
 def interval_seconds() -> float:
-    return float(os.environ.get("ROLLUP_RECONCILE_SECONDS", 600))
+    raw = os.environ.get("ROLLUP_RECONCILE_SECONDS")
+    if raw is None:
+        return DEFAULT_INTERVAL_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if not math.isfinite(value) or value <= 0:
+        log.warning("ignoring ROLLUP_RECONCILE_SECONDS=%r; using %s", raw, DEFAULT_INTERVAL_SECONDS)
+        return DEFAULT_INTERVAL_SECONDS
+    return value
 
 
 @dataclass
@@ -64,7 +78,7 @@ def snapshot() -> State:
         return State(**_state.__dict__)
 
 
-def _public_error(error: BaseException) -> str:
+def public_error(error: BaseException) -> str:
     return f"{type(error).__name__} (details in the server log)"
 
 
@@ -84,7 +98,7 @@ def run_once() -> State:
                     _active = None
     except psycopg.Error as error:
         with _lock:
-            _state.error = _public_error(error)
+            _state.error = public_error(error)
         log.warning("rollup reconciliation failed: %s", describe(error))
         return snapshot()
     mismatched = frozenset((r["day"], r["is_pseudo"]) for r in rows if not r["matches"])
@@ -121,7 +135,7 @@ def _loop(stop: threading.Event) -> None:
             run_once()
         except Exception as error:
             with _lock:
-                _state.error = _public_error(error)
+                _state.error = public_error(error)
             log.exception("rollup reconciliation crashed; retrying next interval")
         stop.wait(interval_seconds())
 

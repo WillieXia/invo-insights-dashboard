@@ -6,7 +6,7 @@ from psycopg import sql
 from psycopg.errors import UndefinedTable
 
 from . import reconcile
-from .db import cursor, describe, one
+from .db import cursor, one
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, UNATTRIBUTED_ID, Filters
 
 STORED_OUTCOMES = tuple(o for o in OUTCOMES if o != "unknown")
@@ -213,7 +213,7 @@ def _check_rollup(cur) -> dict:
     except UndefinedTable:
         return {"ok": False, "message": f"calls_daily does not exist. Apply sql/01_schema.sql. {ROLLUP_FIX}"}
     except psycopg.Error as error:
-        return {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
+        return {"ok": False, "message": f"Could not check calls_daily: {reconcile.public_error(error)}"}
     problems = [p for p in (_rollup_problem(r) for r in rows) if p]
     if problems:
         return {
@@ -242,7 +242,7 @@ def get_rollup_status() -> dict:
         with cursor() as cur:
             status = _check_rollup(cur)
     except psycopg.Error as error:
-        status = {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
+        status = {"ok": False, "message": f"Could not check calls_daily: {reconcile.public_error(error)}"}
     state = reconcile.snapshot()
     extra = reconciliation_fields(state)
     if state.mismatched:
