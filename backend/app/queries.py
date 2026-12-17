@@ -823,7 +823,7 @@ def get_insights(f: Filters) -> dict:
         outcome=OUTCOME_EXPR, source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, base=BASE, where=where
     )
     with cursor() as cur:
-        cur.execute("SET LOCAL statement_timeout = '90s'")
+        cur.execute("SET LOCAL statement_timeout = '20s'")
         fast = _journey_ready(cur, params)
         cur.execute(_insights_query(filtered, fast), params)
         result = one(cur)["result"]
