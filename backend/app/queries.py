@@ -228,7 +228,7 @@ def _check_rollup(cur) -> dict:
     return {"ok": True, "message": f"Daily rollup is current through {max(days)}."}
 
 
-def _reconciliation(state: reconcile.State) -> dict:
+def reconciliation_fields(state: reconcile.State) -> dict:
     return {
         "reconciled_at": state.checked_at,
         "days_checked": state.days_checked,
@@ -244,7 +244,7 @@ def get_rollup_status() -> dict:
     except psycopg.Error as error:
         status = {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
     state = reconcile.snapshot()
-    extra = _reconciliation(state)
+    extra = reconciliation_fields(state)
     if state.mismatched:
         days = extra["mismatched_days"]
         shown = ", ".join(str(d) for d in days[:5]) + (f" and {len(days) - 5} more" if len(days) > 5 else "")
@@ -253,6 +253,12 @@ def get_rollup_status() -> dict:
             "ok": False,
             "message": f"Full check found calls_daily differs from calls on {len(days)} days ({shown}). "
             f"Ranges touching them read calls directly until fixed. {ROLLUP_FIX}",
+        }
+    if state.checked_at is None and state.error is None:
+        return {
+            **extra,
+            **status,
+            "message": "First full check of calls_daily is running; totals are read from calls until it passes.",
         }
     if not reconcile.is_verified(state):
         reason = f" Last attempt failed: {state.error}" if state.error else ""

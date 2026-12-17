@@ -170,30 +170,34 @@ $fn$;
 
 REVOKE ALL ON FUNCTION calls_daily_guard() FROM PUBLIC;
 
-BEGIN;
-LOCK TABLE calls IN SHARE ROW EXCLUSIVE MODE;
-SET LOCAL invo.rollup_rebuild = on;
+DO $$
+BEGIN
+    LOCK TABLE calls IN SHARE ROW EXCLUSIVE MODE;
+    PERFORM set_config('invo.rollup_rebuild', 'on', true);
 
-CREATE OR REPLACE TRIGGER calls_daily_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON calls_daily
-    FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
+    CREATE OR REPLACE TRIGGER calls_daily_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON calls_daily
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
 
-CREATE OR REPLACE TRIGGER calls_daily_on_insert AFTER INSERT ON calls
-    REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
-CREATE OR REPLACE TRIGGER calls_daily_on_delete AFTER DELETE ON calls
-    REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
-CREATE OR REPLACE TRIGGER calls_daily_on_update AFTER UPDATE ON calls
-    REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
-CREATE OR REPLACE TRIGGER calls_daily_on_truncate AFTER TRUNCATE ON calls
-    FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+    CREATE OR REPLACE TRIGGER calls_daily_on_insert AFTER INSERT ON calls
+        REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+    CREATE OR REPLACE TRIGGER calls_daily_on_delete AFTER DELETE ON calls
+        REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+    CREATE OR REPLACE TRIGGER calls_daily_on_update AFTER UPDATE ON calls
+        REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+    CREATE OR REPLACE TRIGGER calls_daily_on_truncate AFTER TRUNCATE ON calls
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
 
-INSERT INTO calls_daily (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, calls, revenue)
-SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome, answered, agent_id, is_pseudo,
-       count(*), COALESCE(sum(revenue_usd), 0)
-FROM calls
-WHERE NOT EXISTS (SELECT 1 FROM calls_daily)
-GROUP BY 1, 2, 3, 4, 5, 6, 7;
+    INSERT INTO calls_daily (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, calls, revenue)
+    SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome, answered, agent_id, is_pseudo,
+           count(*), COALESCE(sum(revenue_usd), 0)
+    FROM calls
+    WHERE NOT EXISTS (SELECT 1 FROM calls_daily)
+    GROUP BY 1, 2, 3, 4, 5, 6, 7;
 
-COMMIT;
+    PERFORM set_config('invo.rollup_rebuild', 'off', true);
+END
+$$;
 
 DO $$
 BEGIN

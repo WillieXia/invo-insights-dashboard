@@ -401,6 +401,17 @@ def test_diagnostics_report_mismatched_days(monkeypatch, client):
     assert "2 days" in status["message"]
 
 
+def test_first_check_in_progress_is_not_reported_as_degraded(monkeypatch, client):
+    monkeypatch.setattr(reconcile, "snapshot", lambda: reconcile.State())
+    status = queries.get_rollup_status()
+    assert status["ok"] is True
+    assert "First full check" in status["message"]
+    f = _filters(*RANGES[0], {"include_pseudo": True})
+    used = _spy(monkeypatch)
+    queries.get_summary(f)
+    assert used == [False]
+
+
 def test_diagnostics_report_a_missing_reconciliation(monkeypatch, client):
     monkeypatch.setattr(reconcile, "snapshot", lambda: reconcile.State(error="timeout"))
     status = queries.get_rollup_status()

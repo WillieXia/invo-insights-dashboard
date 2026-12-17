@@ -106,7 +106,7 @@ def diagnostics_report() -> dict:
         queries.get_rollup_status()
         if check.ok
         else {
-            **queries._reconciliation(reconcile.snapshot()),
+            **queries.reconciliation_fields(reconcile.snapshot()),
             "ok": False,
             "message": "Not checked: database unreachable.",
         }
