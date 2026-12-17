@@ -94,6 +94,10 @@ function writeFilters(f: Filters, granularity: Granularity, tab: Tab) {
   window.history.replaceState(null, "", `?${p.toString()}`);
 }
 
+function requestKey(filters: Filters | undefined, granularity: Granularity | null): string {
+  return JSON.stringify([filters ?? null, granularity]);
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>(readTab);
   const [options, setOptions] = useState<FilterOptions | null>(null);
@@ -197,7 +201,7 @@ export default function App() {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
-    const key = JSON.stringify(current);
+    const key = requestKey(settled.filters, null);
     api
       .offices({ ...current, to: span.currentTo }, controller.signal)
       .then((rows) => setOffices({ key, rows }))
@@ -213,7 +217,7 @@ export default function App() {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
-    const key = JSON.stringify([current, volumeGranularity]);
+    const key = requestKey(settled.filters, volumeGranularity);
     api
       .history({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
       .then((points) => setHistory({ key, points }))
@@ -229,7 +233,7 @@ export default function App() {
     if (!funnelExpanded || !settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
-    const key = JSON.stringify([current, volumeGranularity]);
+    const key = requestKey(settled.filters, volumeGranularity);
     api
       .sourceHistory({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
       .then((rows) => setSourceHistory({ key, rows }))
@@ -291,9 +295,9 @@ export default function App() {
   const paired = summary && summaryFor === settled && priorResult?.for === settled ? priorResult.result : null;
   const comparison = summary && paired ? compareSummaries(summary, paired) : null;
   const compareLabel = windows?.prior?.label ?? null;
-  const historyKey = JSON.stringify([requested, volumeGranularity]);
+  const historyKey = requestKey(settled?.filters, volumeGranularity);
   const historyPoints = history && history.key === historyKey ? history.points : null;
-  const officeRows = offices && offices.key === JSON.stringify(requested) ? offices.rows : null;
+  const officeRows = offices && offices.key === requestKey(settled?.filters, null) ? offices.rows : null;
   const valid = useMemo(() => validity(requested?.outcomes ?? []), [requested]);
   const spend = useMemo(() => (bySource ? spendMetrics(paidTotals(bySource), valid) : null), [bySource, valid]);
   const priorSpend = paired?.status === "ok" ? spendMetrics(paidTotals(paired.rows), valid) : null;
