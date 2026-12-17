@@ -190,7 +190,7 @@ SELECT p.is_pseudo,
 FROM (VALUES (false), (true)) p(is_pseudo)
 ORDER BY p.is_pseudo
 """
-ROLLUP_FIX = "Rebuild it with sql/02_rollup.sql (psql -1, once per pseudo value) or reload."
+ROLLUP_FIX = "Rebuild it as the admin with sql/02_rollup.sql (psql -1, once per pseudo value) or reload."
 
 
 def _rollup_problem(r: dict) -> str | None:

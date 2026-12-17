@@ -89,7 +89,6 @@ CREATE TABLE IF NOT EXISTS calls_daily (
 
 CREATE UNIQUE INDEX IF NOT EXISTS calls_daily_grain_idx ON calls_daily
     (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo) NULLS NOT DISTINCT;
-DROP INDEX IF EXISTS calls_daily_day_idx;
 
 
 CREATE TABLE IF NOT EXISTS load_audit (
@@ -106,8 +105,6 @@ CREATE TABLE IF NOT EXISTS load_audit (
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
-
-ALTER TABLE calls_daily DROP CONSTRAINT IF EXISTS calls_daily_calls_nonnegative;
 
 CREATE OR REPLACE FUNCTION calls_daily_apply() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
@@ -134,6 +131,7 @@ BEGIN
         FROM (%s) s
         GROUP BY 1, 2, 3, 4, 5, 6, 7
         HAVING sum(sign) <> 0 OR COALESCE(sum(sign * revenue_usd), 0) <> 0
+        ORDER BY 1, 2, 3, 4, 5, 6, 7
         ON CONFLICT (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo)
         DO UPDATE SET calls = d.calls + EXCLUDED.calls, revenue = d.revenue + EXCLUDED.revenue
     $q$, changed);
@@ -157,6 +155,9 @@ $fn$;
 
 REVOKE ALL ON FUNCTION calls_daily_apply() FROM PUBLIC;
 
+BEGIN;
+LOCK TABLE calls IN SHARE ROW EXCLUSIVE MODE;
+
 CREATE OR REPLACE TRIGGER calls_daily_on_insert AFTER INSERT ON calls
     REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
 CREATE OR REPLACE TRIGGER calls_daily_on_delete AFTER DELETE ON calls
@@ -172,6 +173,8 @@ SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome,
 FROM calls
 WHERE NOT EXISTS (SELECT 1 FROM calls_daily)
 GROUP BY 1, 2, 3, 4, 5, 6, 7;
+
+COMMIT;
 
 DO $$
 BEGIN
@@ -196,3 +199,5 @@ REVOKE ALL ON SCHEMA raw FROM dashboard_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA raw, public GRANT SELECT, INSERT, DELETE, TRUNCATE ON TABLES TO pipeline_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA raw GRANT USAGE ON SEQUENCES TO pipeline_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dashboard_role;
+
+REVOKE INSERT, DELETE, TRUNCATE ON calls_daily FROM pipeline_role;
