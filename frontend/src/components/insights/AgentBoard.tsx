@@ -35,7 +35,9 @@ export function AgentBoard({ agents }: { agents: AgentStat[] | null }) {
       median: a.median_duration,
     }))
     .sort((a, b) => (order === "gap" ? (b.gap ?? 0) - (a.gap ?? 0) : b.rate - a.rate));
-  const selected = pick === ALL ? rows.slice(0, SHOWN) : rows.filter((r) => r.id === pick);
+  const options = [...rows].sort((a, b) => a.id.localeCompare(b.id));
+  const active = pick === ALL || options.some((o) => o.id === pick) ? pick : ALL;
+  const selected = active === ALL ? rows.slice(0, SHOWN) : rows.filter((r) => r.id === active);
   const average: Row = {
     id: "All agents",
     calls: team.calls,
@@ -46,8 +48,6 @@ export function AgentBoard({ agents }: { agents: AgentStat[] | null }) {
   };
   const best = selected[0];
   const max = Math.max(0.01, average.rate, ...selected.map((r) => r.rate));
-  const options = [...rows].sort((a, b) => a.id.localeCompare(b.id));
-  const valid = pick === ALL || options.some((o) => o.id === pick);
   return (
     <InsightCard
       title="Agent comparison"
@@ -65,7 +65,7 @@ export function AgentBoard({ agents }: { agents: AgentStat[] | null }) {
         <div className="agent-controls">
           <label className="agent-pick">
             <span>Agent</span>
-            <select value={valid ? pick : ALL} onChange={(e) => setPick(e.target.value)} aria-label="Filter agent comparison">
+            <select value={active} onChange={(e) => setPick(e.target.value)} aria-label="Filter agent comparison">
               <option value={ALL}>Top {SHOWN}</option>
               {options.map((o) => (
                 <option key={o.id} value={o.id}>
@@ -74,7 +74,7 @@ export function AgentBoard({ agents }: { agents: AgentStat[] | null }) {
               ))}
             </select>
           </label>
-          {pick === ALL && (
+          {active === ALL && (
             <div className="segmented" role="group" aria-label="Sort agents">
               <button type="button" aria-pressed={order === "gap"} onClick={() => setOrder("gap")}>
                 Vs expected
@@ -98,7 +98,7 @@ export function AgentBoard({ agents }: { agents: AgentStat[] | null }) {
           </tr>
         </thead>
         <tbody>
-          {[...(valid ? selected : rows.slice(0, SHOWN)), average].map((r) => (
+          {[...selected, average].map((r) => (
             <tr key={r.id} className={r === average ? "agent-average" : undefined}>
               <td>{r.id}</td>
               <td>{count.format(r.calls)}</td>

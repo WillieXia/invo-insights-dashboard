@@ -39,8 +39,8 @@ test("the weakest slot ignores thin slots and leans on volume", () => {
 
 test("the unbooked pool is valued at each source's average booking", () => {
   const sources = [
-    { source_id: "a", source: "A", calls: 0, answered: 0, booked: 2, qualified_leads: 10, revenue: 400 },
-    { source_id: "b", source: "B", calls: 0, answered: 0, booked: 0, qualified_leads: 5, revenue: 0 },
+    { source_id: "a", source: "A", calls: 0, answered: 0, booked: 2, qualified_leads: 12, open_leads: 10, revenue: 400 },
+    { source_id: "b", source: "B", calls: 0, answered: 0, booked: 0, qualified_leads: 6, open_leads: 5, revenue: 0 },
   ];
   assert.deepEqual(poolWorth(sources, 0.5), { pool: 15, worth: 1000 });
 });

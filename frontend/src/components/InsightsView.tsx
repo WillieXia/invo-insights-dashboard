@@ -57,13 +57,12 @@ export function InsightsView({ filters, refreshTick }: Props) {
       .then((data) => setLoaded({ key, data }))
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
-        setLoaded(null);
         setError(e.message);
       });
     return () => controller.abort();
   }, [key, filters, refreshTick]);
 
-  const data = loaded && loaded.key === key ? loaded.data : null;
+  const data = loaded && (loaded.key === key || error) ? loaded.data : null;
   const hasOutcomeFilter = (filters?.outcomes.length ?? 0) > 0;
 
   return (

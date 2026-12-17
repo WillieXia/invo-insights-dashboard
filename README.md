@@ -129,4 +129,4 @@ Each real load (`sql/02_load.sql`) ends by running `sql/02_load_audit.sql` in it
 
 ## Insights tab
 
-The Insights tab follows the same filters as the Overview. Hour and weekday use each office's local time; caller-based charts link calls by `caller_number_hash` across the whole history, while the filters choose which calls start each journey. Follow-up windows are 24 hours and 7 days.
+The Insights tab follows the same filters as the Overview. Hour and weekday use each office's local time; caller-based charts link calls by `caller_number_hash` across the whole history, while the filters choose which calls start each journey. Follow-up windows are 24 hours and 7 days, and only calls at least 7 days older than the latest call are counted, so every call has had its full window. A caller's journey starts from their first booking ever, and only counts if that booking matches the filters. The qualified-not-booked pool counts callers whose qualified call was not followed by a booking.

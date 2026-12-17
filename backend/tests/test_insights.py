@@ -75,3 +75,22 @@ def test_outcome_filter_limits_the_origin_calls(client, truth):
 
 def test_hourly_style_bad_input_is_rejected(client):
     assert client.get("/api/insights", params={"from": "nope"}).status_code == 400
+
+
+def test_follow_up_windows_exclude_calls_too_recent_to_have_a_full_week(client, truth):
+    full = client.get("/api/insights", params=truth["full"]).json()
+    with cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(*) AS n FROM calls
+            WHERE NOT is_pseudo AND outcome = 'missed'
+              AND started_at <= (SELECT max(started_at) FROM calls WHERE NOT is_pseudo) - interval '7 days'
+            """
+        )
+        eligible = one(cur)["n"]
+    assert full["missed"]["total"] == eligible
+
+
+def test_open_leads_never_exceed_qualified_calls(insights):
+    for source in insights["sources"]:
+        assert 0 <= source["open_leads"] <= source["qualified_leads"]

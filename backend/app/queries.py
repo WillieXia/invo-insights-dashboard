@@ -452,6 +452,9 @@ def _rows(cur, query, params: dict) -> list[dict]:
     return cur.fetchall()
 
 
+LATEST_CALL = sql.SQL("(SELECT max(started_at) FROM calls WHERE (%(incl)s OR NOT is_pseudo))")
+
+
 def _followup(cur, outcome: str, params: dict, filtered: sql.Composable) -> dict:
     row = one(
         _run(
@@ -465,10 +468,11 @@ def _followup(cur, outcome: str, params: dict, filtered: sql.Composable) -> dict
                 "FROM f LEFT JOIN calls n ON n.caller_number_hash = f.caller_number_hash "
                 "AND n.started_at > f.started_at AND n.started_at <= f.started_at + make_interval(days => %(follow)s) "
                 "AND (%(incl)s OR NOT n.is_pseudo) "
-                "WHERE f.outcome = %(origin)s GROUP BY f.call_id) "
+                "WHERE f.outcome = %(origin)s AND f.started_at <= {horizon} - make_interval(days => %(follow)s) "
+                "GROUP BY f.call_id) "
                 "SELECT count(*) AS total, count(*) FILTER (WHERE back24) AS callback_24h, "
                 "count(*) FILTER (WHERE back7) AS callback_7d, count(*) FILTER (WHERE booked7) AS booked_7d FROM t"
-            ).format(filtered=filtered),
+            ).format(filtered=filtered, horizon=LATEST_CALL),
             {**params, "origin": outcome},
         )
     )
@@ -481,9 +485,13 @@ def _run(cur, query, params: dict):
 
 
 JOURNEYS = sql.SQL(
-    "WITH f AS ({filtered}), booked AS ("
-    "SELECT DISTINCT ON (f.caller_number_hash) f.caller_number_hash, f.started_at, f.source_id, f.source "
-    "FROM f WHERE f.outcome = 'booked' ORDER BY f.caller_number_hash, f.started_at), "
+    "WITH f AS ({filtered}), first_booking AS ("
+    "SELECT DISTINCT ON (c.caller_number_hash) c.caller_number_hash, c.call_id FROM calls c "
+    "WHERE c.outcome = 'booked' AND (%(incl)s OR NOT c.is_pseudo) "
+    "ORDER BY c.caller_number_hash, c.started_at, c.call_id), "
+    "booked AS ("
+    "SELECT f.caller_number_hash, f.started_at, f.source_id, f.source "
+    "FROM f JOIN first_booking fb ON fb.call_id = f.call_id), "
     "j AS ("
     "SELECT b.caller_number_hash, b.started_at AS booked_at, b.source_id AS booked_id, b.source AS booked_name, "
     "count(a.call_id) FILTER (WHERE a.started_at <= b.started_at) AS calls_to_book, "
@@ -502,6 +510,7 @@ def get_insights(f: Filters) -> dict:
         outcome=OUTCOME_EXPR, source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, base=BASE, where=where
     )
     with cursor() as cur:
+        cur.execute("SET LOCAL statement_timeout = '20s'")
         duration = _rows(
             cur,
             sql.SQL(
@@ -534,10 +543,14 @@ def get_insights(f: Filters) -> dict:
         sources = _rows(
             cur,
             sql.SQL(
-                "WITH f AS ({filtered}) SELECT source_id, source, count(*) AS calls, "
+                "WITH f AS ({filtered}), x AS (SELECT f.*, f.outcome = 'qualified_lead' AND NOT EXISTS ("
+                "SELECT 1 FROM calls b WHERE b.caller_number_hash = f.caller_number_hash AND b.outcome = 'booked' "
+                "AND b.started_at >= f.started_at AND (%(incl)s OR NOT b.is_pseudo)) AS is_open FROM f) "
+                "SELECT source_id, source, count(*) AS calls, "
                 "count(*) FILTER (WHERE answered) AS answered, count(*) FILTER (WHERE outcome = 'booked') AS booked, "
                 "count(*) FILTER (WHERE outcome = 'qualified_lead') AS qualified_leads, "
-                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM f GROUP BY 1, 2 ORDER BY 3 DESC"
+                "count(DISTINCT caller_number_hash) FILTER (WHERE is_open) AS open_leads, "
+                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM x GROUP BY 1, 2 ORDER BY 3 DESC"
             ).format(filtered=filtered),
             params,
         )

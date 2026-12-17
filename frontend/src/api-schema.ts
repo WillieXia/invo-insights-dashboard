@@ -253,6 +253,7 @@ export interface SourceQuality {
   answered: number;
   booked: number;
   qualified_leads: number;
+  open_leads: number;
   revenue: number;
 }
 

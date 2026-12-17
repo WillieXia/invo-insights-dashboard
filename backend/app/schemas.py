@@ -215,6 +215,7 @@ class SourceQuality(BaseModel):
     answered: int
     booked: int
     qualified_leads: int
+    open_leads: int
     revenue: float
 
 

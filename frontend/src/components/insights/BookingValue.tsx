@@ -43,18 +43,18 @@ const ASSUMPTIONS = [0.1, 0.25, 0.5];
 export function QualifiedPool({ sources }: { sources: SourceQuality[] | null }) {
   const [share, setShare] = useState(0.25);
   const rows = (sources ?? [])
-    .filter((s) => s.qualified_leads > 0)
+    .filter((s) => s.open_leads > 0)
     .map((s) => ({ ...s, value: rate(s.revenue, s.booked) ?? 0 }))
-    .sort((a, b) => b.qualified_leads - a.qualified_leads);
+    .sort((a, b) => b.open_leads - a.open_leads);
   const { pool, worth } = poolWorth(sources ?? [], share);
-  const max = Math.max(1, ...rows.map((r) => r.qualified_leads));
+  const max = Math.max(1, ...rows.map((r) => r.open_leads));
   return (
     <InsightCard
       title="Qualified, not booked"
       question="Where is the unbooked opportunity, and what could it be worth?"
       takeaway={
         pool
-          ? `${count.format(pool)} qualified callers did not book. If ${pct(share)} of them booked at their source's average booking, that is about ${money.format(worth)}.`
+          ? `${count.format(pool)} qualified callers have not booked since their qualified call. If ${pct(share)} of them booked at their source's average booking, that is about ${money.format(worth)}.`
           : null
       }
       loading={sources === null}
@@ -75,10 +75,10 @@ export function QualifiedPool({ sources }: { sources: SourceQuality[] | null }) 
           <li key={r.source_id}>
             <span className="stage-label">{r.source}</span>
             <span className="stage-track">
-              <span style={{ width: `${(r.qualified_leads / max) * 100}%`, background: "#0ea5e9" }} />
+              <span style={{ width: `${(r.open_leads / max) * 100}%`, background: "#0ea5e9" }} />
             </span>
             <span className="stage-value">
-              {count.format(r.qualified_leads)} <em>{r.value ? money.format(r.qualified_leads * share * r.value) : "no bookings yet"}</em>
+              {count.format(r.open_leads)} <em>{r.value ? money.format(r.open_leads * share * r.value) : "no bookings yet"}</em>
             </span>
           </li>
         ))}

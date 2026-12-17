@@ -58,6 +58,9 @@ export function DurationByOutcome({ data }: { data: DurationSpread[] | null }) {
               <line x1={x - 18} x2={x + 18} y1={y(r.p50)} y2={y(r.p50)} stroke="#0f3d3a" strokeWidth="2.5" />
               <circle cx={x} cy={y(r.mean)} r="3.5" fill="#fff" stroke="#0f3d3a" strokeWidth="1.5" />
               <rect
+                role="button"
+                tabIndex={0}
+                aria-label={`${OUTCOME_LABELS[r.outcome]}: ${count.format(r.calls)} calls`}
                 x={x - slot / 2}
                 y={0}
                 width={slot}
@@ -66,6 +69,8 @@ export function DurationByOutcome({ data }: { data: DurationSpread[] | null }) {
                 fillOpacity={0.07}
                 onMouseEnter={() => setHover(r.outcome)}
                 onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(r.outcome)}
+                onBlur={() => setHover(null)}
               />
               <text x={x} y={HEIGHT - 16} textAnchor="middle" fontSize="11" fill="#5f7f7a">
                 {OUTCOME_LABELS[r.outcome]}
