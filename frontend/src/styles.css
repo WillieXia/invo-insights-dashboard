@@ -1350,11 +1350,21 @@ tr.event-error td:first-child {
   stroke-linejoin: round;
 }
 
+.map-pin {
+  fill: rgba(20, 184, 166, 0.55);
+  stroke: #ffffff;
+  stroke-width: 2.5;
+  cursor: pointer;
+  transition: fill 0.15s;
+}
+
+.map-pin:hover,
+.map-pin.is-active {
+  fill: var(--accent-strong);
+}
+
 .office-tip {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
   z-index: 5;
   width: 290px;
   padding: 14px 16px;
@@ -1364,6 +1374,14 @@ tr.event-error td:first-child {
   box-shadow: 0 18px 40px rgba(15, 118, 110, 0.22);
   pointer-events: none;
   font-size: 12px;
+}
+
+.office-tip.is-right {
+  transform: translate(28px, -50%);
+}
+
+.office-tip.is-left {
+  transform: translate(calc(-100% - 28px), -50%);
 }
 
 .office-tip-head {
