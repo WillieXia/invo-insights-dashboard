@@ -24,8 +24,8 @@ def fixture_profile():
 
 DAILY = 300
 PROFILE = fixture_profile()
-END = PROFILE.first_real.date()
-WINDOW = gen_pseudo.Window(END - timedelta(days=gen_pseudo.PSEUDO_DAYS), END)
+REAL_START = PROFILE.first_real.date()
+WINDOW = gen_pseudo.pseudo_window(PROFILE, gen_pseudo.PSEUDO_DAYS)
 RAW_DAYS = list(gen_pseudo.generate(PROFILE, WINDOW, daily_mean=DAILY))
 RAW = [r for _, rows in RAW_DAYS for r in rows]
 BY_DAY = [(day, gen_pseudo.latest_versions(rows)) for day, rows in RAW_DAYS]
@@ -48,9 +48,16 @@ class Generation(unittest.TestCase):
         other = flatten(gen_pseudo.generate(PROFILE, WINDOW, seed=gen_pseudo.SEED + 1, daily_mean=DAILY))
         self.assertNotEqual(RAW, other)
 
-    def test_history_covers_two_years_and_ends_before_real_data(self):
+    def test_covers_two_years_of_history_and_every_real_day(self):
+        self.assertEqual(WINDOW.start, REAL_START - timedelta(days=gen_pseudo.PSEUDO_DAYS))
         self.assertEqual(CALLS[0]["started_at"][:10], WINDOW.start.isoformat())
-        self.assertLess(CALLS[-1]["started_at"], gen_pseudo.stamp(PROFILE.first_real))
+        self.assertEqual(CALLS[-1]["started_at"][:10], PROFILE.last_real.date().isoformat())
+        real_days = {
+            PROFILE.first_real.date() + timedelta(days=i)
+            for i in range((PROFILE.last_real.date() - PROFILE.first_real.date()).days + 1)
+        }
+        pseudo_days = {date.fromisoformat(r["started_at"][:10]) for r in CALLS}
+        self.assertLessEqual(real_days, pseudo_days)
         self.assertGreater(len(CALLS), 10_000)
 
     def test_ids_unique_and_marked_pseudo(self):
@@ -204,11 +211,11 @@ class Phasing(unittest.TestCase):
         for spec in PROFILE.pseudo_campaigns:
             days = [r["started_at"][:10] for r in CALLS if r["campaign_id"] == spec["campaign_id"]]
             self.assertTrue(days, spec["campaign_id"])
-            self.assertLess(max(days), END.isoformat())
+            self.assertLess(max(days), REAL_START.isoformat())
         for spec in PROFILE.pseudo_locations:
             days = [r["started_at"][:10] for r in CALLS if r["location_id"] == spec["location_id"]]
             self.assertTrue(days, spec["location_id"])
-            self.assertLess(max(days), (END - timedelta(days=30)).isoformat())
+            self.assertLess(max(days), (REAL_START - timedelta(days=30)).isoformat())
 
 
 class Anomalies(unittest.TestCase):

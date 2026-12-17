@@ -123,7 +123,7 @@ jobs:
             stale bigint;
             pseudo bigint;
             pseudo_raw bigint;
-            overlap bigint;
+            uncovered bigint;
             leaked bigint;
           BEGIN
             SELECT count(DISTINCT call_id) INTO raw_ids FROM raw.calls WHERE NOT is_pseudo;
@@ -147,10 +147,16 @@ jobs:
             IF pseudo_raw <> pseudo THEN
               RAISE EXCEPTION '% pseudo calls from raw rows, % loaded', pseudo_raw, pseudo;
             END IF;
-            SELECT count(*) INTO overlap FROM calls p
-            WHERE p.is_pseudo AND p.started_at >= (SELECT min(started_at) FROM calls WHERE NOT is_pseudo);
-            IF overlap > 0 THEN
-              RAISE EXCEPTION '% pseudo calls overlap the real data', overlap;
+            SELECT count(*) INTO uncovered
+            FROM (SELECT DISTINCT (started_at AT TIME ZONE 'UTC')::date AS day FROM calls WHERE NOT is_pseudo) r
+            WHERE NOT EXISTS (
+              SELECT 1 FROM calls p
+              WHERE p.is_pseudo
+                AND p.started_at >= (r.day::timestamp AT TIME ZONE 'UTC')
+                AND p.started_at < ((r.day + 1)::timestamp AT TIME ZONE 'UTC')
+            );
+            IF uncovered > 0 THEN
+              RAISE EXCEPTION '% real-data days have no pseudo calls', uncovered;
             END IF;
             SELECT count(*) INTO leaked FROM calls c
             LEFT JOIN campaigns cm ON cm.campaign_id = c.campaign_id

@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -5,7 +6,7 @@ import psycopg
 from psycopg import sql
 from psycopg.errors import UndefinedTable
 
-from . import reconcile
+from . import calls_meta, reconcile
 from .db import cursor, one
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, UNATTRIBUTED_ID, Filters
 
@@ -143,45 +144,45 @@ def _rate(part: int, whole: int) -> float:
     return round(part / whole, 4) if whole else 0.0
 
 
+_filter_cache: dict[bool, tuple[int, dict]] = {}
+
+
 def get_filter_options(include_pseudo: bool) -> dict:
-    params = {"all": include_pseudo}
     with cursor() as cur:
+        meta = calls_meta.current(cur)
+        version = meta["version"]
+        cached = _filter_cache.get(include_pseudo)
+        if version is not None and cached is not None and cached[0] == version:
+            return deepcopy(cached[1])
+        unattributed = meta["unattributed_any" if include_pseudo else "unattributed_real"]
         cur.execute(
             sql.SQL(
                 "SELECT campaign_id AS id, name, channel FROM campaigns WHERE %(all)s OR NOT is_pseudo "
                 "UNION ALL "
-                "SELECT {id}, {name}, 'unattributed' WHERE EXISTS ("
-                "SELECT 1 FROM calls WHERE campaign_id IS NULL AND (%(all)s OR NOT is_pseudo)) "
+                "SELECT {id}, {name}, 'unattributed' WHERE %(unattributed)s "
                 "ORDER BY name"
             ).format(id=sql.Literal(UNATTRIBUTED_ID), name=sql.Literal(UNATTRIBUTED)),
-            params,
+            {"all": include_pseudo, "unattributed": unattributed},
         )
         sources = cur.fetchall()
         cur.execute(
             "SELECT location_id AS id, name, timezone FROM locations WHERE %(all)s OR NOT is_pseudo ORDER BY name",
-            params,
+            {"all": include_pseudo},
         )
         locations = cur.fetchall()
-        cur.execute(
-            "SELECT min(started_at) AS min_date, max(started_at) AS max_date FROM calls WHERE %(all)s OR NOT is_pseudo",
-            params,
-        )
-        bounds = one(cur)
-        cur.execute(
-            "SELECT min(started_at) FILTER (WHERE NOT is_pseudo) AS real_start, "
-            "bool_or(is_pseudo) AS has_pseudo FROM calls"
-        )
-        pseudo = one(cur)
-    return {
+    options = {
         "sources": sources,
         "locations": locations,
         "outcomes": OUTCOMES,
-        "min_date": bounds["min_date"],
-        "max_date": bounds["max_date"],
+        "min_date": meta["first_call" if include_pseudo else "first_real"],
+        "max_date": meta["last_call" if include_pseudo else "last_real"],
         "max_window_days": MAX_WINDOW.days,
-        "real_start": pseudo["real_start"],
-        "has_pseudo": bool(pseudo["has_pseudo"]),
+        "real_start": meta["first_real"],
+        "has_pseudo": bool(meta["has_pseudo"]),
     }
+    if version is not None:
+        _filter_cache[include_pseudo] = (version, deepcopy(options))
+    return options
 
 
 ROLLUP_CHECK = """
@@ -237,7 +238,30 @@ def reconciliation_fields(state: reconcile.State) -> dict:
     }
 
 
+def _meta_problem(state: reconcile.State) -> str | None:
+    if state.meta_matches is False:
+        return (
+            "Full check found calls_meta (stored filter values) is missing or differs from calls. "
+            f"Filters are read from calls directly until fixed. {ROLLUP_FIX}"
+        )
+    if state.meta_error is not None:
+        return (
+            f"Could not check calls_meta (stored filter values): {state.meta_error}. "
+            "Filters are read from calls directly until a check succeeds."
+        )
+    return None
+
+
 def get_rollup_status() -> dict:
+    status = _rollup_status()
+    problem = _meta_problem(reconcile.snapshot())
+    if problem is None:
+        return status
+    message = problem if status["ok"] else f"{status['message']} {problem}"
+    return {**status, "ok": False, "message": message}
+
+
+def _rollup_status() -> dict:
     try:
         with cursor() as cur:
             status = _check_rollup(cur)

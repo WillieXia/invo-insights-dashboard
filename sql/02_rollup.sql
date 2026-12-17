@@ -8,3 +8,5 @@ SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome,
 FROM calls
 WHERE is_pseudo = :pseudo
 GROUP BY 1, 2, 3, 4, 5, 6, 7;
+
+SELECT calls_meta_recompute();
