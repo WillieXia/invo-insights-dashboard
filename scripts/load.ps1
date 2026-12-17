@@ -1,7 +1,7 @@
 param(
     [switch]$Pseudo,
     [switch]$PseudoOnly,
-    [int]$PseudoDailyCalls = 2000
+    [int]$PseudoDailyCalls = 10000
 )
 
 $ErrorActionPreference = "Stop"

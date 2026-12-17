@@ -76,7 +76,7 @@ Run `scripts/load.ps1 -Pseudo` (real plus pseudo) or `scripts/load.ps1 -PseudoOn
 
 What the pseudo data contains:
 - 730 days, 2024-09-01 to 2026-08-31, ending the day before the real data starts
-- About 2,000 calls a day on average by default, each day between 5% and 300% of that average; the generator targets 10,000 a day for stress tests (`-PseudoDailyCalls 10000`, about 7.3M rows and multi-second dashboard queries)
+- About 10,000 calls a day on average by default (about 7.3M rows), each day between 5% and 300% of that average. Pseudo data is meant to be treated as real traffic for stress-testing the stack, only marked `is_pseudo`
 - Weekends much quieter; quarter-end weeks and seasonal peaks busier
 - Real campaign and office ids, plus pseudo-only sources and offices that phase out before the real data
 - Offices in proportion to the real data, so the busiest regions get the most calls
@@ -85,8 +85,8 @@ What the pseudo data contains:
 - Real-data errors at real rates: about 8% of calls with later versions, about 1% of answered calls with no outcome, about 3% with no campaign
 - Pseudo rows enter `raw.calls` (flagged `is_pseudo`, kept out of the real-data audit and dedupe) and go through the same dedupe as real rows
 - Dated anomalies: outage, paused ads, tracking misconfiguration, pricing change, promo and storm surges, staffing shortage, holidays
-- Same output for the same seed; `-PseudoDailyCalls <n>` sets the daily average (default 2,000, CI uses 300)
-- Pseudo volume is far above the real volume (about 83 calls a day), so charts that span the "Real data starts" line show a step there. Treat trends across that line as test data
+- Same output for the same seed; `-PseudoDailyCalls <n>` sets the daily average (default 10,000, CI uses 300)
+- Pseudo volume is far above the real volume (about 83 calls a day), so charts that span the "Real data starts" line show a step there
 
 Pseudo rows sit in the same tables as real rows, with `is_pseudo = true`. Endpoints leave them out unless `include_pseudo=true`. When the switch is on, the dashboard shows a banner and a "Real data starts" line on the volume chart. A real reload truncates everything, pseudo rows included. Reloading pseudo data deletes and reinserts every pseudo row, so large sets leave dead rows for autovacuum to clear.
 

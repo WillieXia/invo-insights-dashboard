@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEED = 11
 PSEUDO_DAYS = 730
-DAILY_MEAN = 2_000
+DAILY_MEAN = 10_000
 LOW_FACTOR = 0.05
 HIGH_FACTOR = 3.0
 GROWTH_START = 0.6
