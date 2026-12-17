@@ -298,7 +298,9 @@ TRIGGERS = {
     "calls_daily_on_update",
     "calls_daily_on_truncate",
     "calls_meta_on_insert",
-    "calls_meta_on_change",
+    "calls_meta_on_delete",
+    "calls_meta_on_update",
+    "calls_meta_on_truncate",
 }
 
 

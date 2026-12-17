@@ -261,6 +261,13 @@ def get_rollup_status() -> dict:
             "message": "Full check found calls_meta (stored filter values) is missing or differs from calls. "
             f"Filters are read from calls directly until fixed. {ROLLUP_FIX}",
         }
+    if state.meta_error is not None:
+        return {
+            **extra,
+            "ok": False,
+            "message": f"Could not check calls_meta (stored filter values): {state.meta_error}. "
+            "Filters are read from calls directly until a check succeeds.",
+        }
     if not status["ok"]:
         return {**extra, **status}
     if state.checked_at is None and state.error is None:

@@ -39,16 +39,22 @@ SELECT day, is_pseudo,
 FROM c FULL JOIN d USING (day, is_pseudo)
 """
 META_CHECK_SQL = """
-SELECT (m.first_call, m.last_call, m.first_real, m.last_real, m.has_pseudo, m.unattributed_any, m.unattributed_real)
-           IS NOT DISTINCT FROM (
-               (SELECT min(started_at) FROM calls), (SELECT max(started_at) FROM calls),
-               (SELECT min(started_at) FROM calls WHERE NOT is_pseudo),
-               (SELECT max(started_at) FROM calls WHERE NOT is_pseudo),
-               EXISTS (SELECT 1 FROM calls WHERE is_pseudo),
-               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL),
-               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL AND NOT is_pseudo)
-           ) AS matches
-FROM (SELECT true AS id) k LEFT JOIN calls_meta m ON m.id
+SELECT (m.first_call, m.last_call, m.first_real, m.last_real, m.real_calls, m.pseudo_calls,
+        m.unattributed_real_calls, m.unattributed_pseudo_calls)
+           IS NOT DISTINCT FROM (c.first_call, c.last_call, c.first_real, c.last_real, c.real_calls, c.pseudo_calls,
+                                 c.unattributed_real_calls, c.unattributed_pseudo_calls) AS matches
+FROM (SELECT true AS id) k
+LEFT JOIN calls_meta m ON m.id
+CROSS JOIN (
+    SELECT min(started_at) AS first_call, max(started_at) AS last_call,
+           min(started_at) FILTER (WHERE NOT is_pseudo) AS first_real,
+           max(started_at) FILTER (WHERE NOT is_pseudo) AS last_real,
+           count(*) FILTER (WHERE NOT is_pseudo) AS real_calls,
+           count(*) FILTER (WHERE is_pseudo) AS pseudo_calls,
+           count(*) FILTER (WHERE campaign_id IS NULL AND NOT is_pseudo) AS unattributed_real_calls,
+           count(*) FILTER (WHERE campaign_id IS NULL AND is_pseudo) AS unattributed_pseudo_calls
+    FROM calls
+) c
 """
 
 
@@ -78,6 +84,7 @@ class State:
     error: str | None = None
     mismatched: frozenset[tuple[date, bool]] = field(default_factory=frozenset)
     meta_matches: bool | None = None
+    meta_error: str | None = None
 
 
 _state = State()
@@ -107,7 +114,7 @@ def run_once() -> State:
                 cur.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
                 cur.execute(RECONCILE_SQL)
                 rows = cur.fetchall()
-                meta_matches = _check_meta(cur)
+                meta_matches, meta_error = _check_meta(cur)
             finally:
                 with _lock:
                     _active = None
@@ -124,6 +131,7 @@ def run_once() -> State:
         _state.error = None
         _state.mismatched = mismatched
         _state.meta_matches = meta_matches
+        _state.meta_error = meta_error
     if mismatched:
         log.error("calls_daily differs from calls on %d days", len(mismatched))
     if meta_matches is False:
@@ -131,16 +139,16 @@ def run_once() -> State:
     return snapshot()
 
 
-def _check_meta(cur) -> bool | None:
+def _check_meta(cur) -> tuple[bool | None, str | None]:
     try:
         with cur.connection.transaction():
             cur.execute(META_CHECK_SQL)
-            return bool(cur.fetchone()["matches"])
+            return bool(cur.fetchone()["matches"]), None
     except psycopg.errors.UndefinedTable:
-        return False
+        return False, None
     except psycopg.Error as error:
         log.warning("calls_meta check failed: %s", describe(error))
-        return None
+        return None, public_error(error)
 
 
 def is_verified(state: State, now: datetime | None = None) -> bool:

@@ -16,16 +16,19 @@ UNION ALL
 
 CREATE TEMP VIEW meta_drift AS
 SELECT m.version,
-       (m.first_call, m.last_call, m.first_real, m.last_real, m.has_pseudo, m.unattributed_any, m.unattributed_real)
-           IS DISTINCT FROM (
-               (SELECT min(started_at) FROM calls), (SELECT max(started_at) FROM calls),
-               (SELECT min(started_at) FROM calls WHERE NOT is_pseudo),
-               (SELECT max(started_at) FROM calls WHERE NOT is_pseudo),
-               EXISTS (SELECT 1 FROM calls WHERE is_pseudo),
-               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL),
-               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL AND NOT is_pseudo)
-           ) AS drifted
-FROM calls_meta m;
+       (m.first_call, m.last_call, m.first_real, m.last_real, m.real_calls, m.pseudo_calls,
+        m.unattributed_real_calls, m.unattributed_pseudo_calls)
+           IS DISTINCT FROM (c.first_call, c.last_call, c.first_real, c.last_real, c.real_calls, c.pseudo_calls,
+                             c.unattributed_real_calls, c.unattributed_pseudo_calls) AS drifted
+FROM calls_meta m,
+     (SELECT min(started_at) AS first_call, max(started_at) AS last_call,
+             min(started_at) FILTER (WHERE NOT is_pseudo) AS first_real,
+             max(started_at) FILTER (WHERE NOT is_pseudo) AS last_real,
+             count(*) FILTER (WHERE NOT is_pseudo) AS real_calls,
+             count(*) FILTER (WHERE is_pseudo) AS pseudo_calls,
+             count(*) FILTER (WHERE campaign_id IS NULL AND NOT is_pseudo) AS unattributed_real_calls,
+             count(*) FILTER (WHERE campaign_id IS NULL AND is_pseudo) AS unattributed_pseudo_calls
+      FROM calls) c;
 
 CREATE TEMP TABLE rollup_steps (ord integer GENERATED ALWAYS AS IDENTITY, step text, drift bigint, rolled bigint, meta_drifted boolean, meta_version bigint);
 CREATE FUNCTION pg_temp.record_step(label text) RETURNS void LANGUAGE sql AS $$
@@ -68,6 +71,15 @@ SELECT pg_temp.record_step('admin update');
 
 UPDATE calls SET agent_id = agent_id WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id LIMIT 100);
 SELECT pg_temp.record_step('no-op update');
+
+UPDATE calls SET is_pseudo = NOT is_pseudo WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id DESC LIMIT 40);
+SELECT pg_temp.record_step('pseudo flag flip');
+
+DELETE FROM calls WHERE started_at = (SELECT max(started_at) FROM calls);
+SELECT pg_temp.record_step('delete latest call');
+
+DELETE FROM calls WHERE is_pseudo;
+SELECT pg_temp.record_step('delete all pseudo');
 
 UPDATE campaigns SET name = name WHERE false;
 SELECT pg_temp.record_step('campaigns change');

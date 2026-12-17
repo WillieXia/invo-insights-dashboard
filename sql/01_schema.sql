@@ -97,11 +97,18 @@ CREATE TABLE IF NOT EXISTS calls_meta (
     last_call timestamptz,
     first_real timestamptz,
     last_real timestamptz,
-    has_pseudo boolean NOT NULL DEFAULT false,
-    unattributed_any boolean NOT NULL DEFAULT false,
-    unattributed_real boolean NOT NULL DEFAULT false,
+    real_calls bigint NOT NULL DEFAULT 0 CHECK (real_calls >= 0),
+    pseudo_calls bigint NOT NULL DEFAULT 0 CHECK (pseudo_calls >= 0),
+    unattributed_real_calls bigint NOT NULL DEFAULT 0 CHECK (unattributed_real_calls >= 0),
+    unattributed_pseudo_calls bigint NOT NULL DEFAULT 0 CHECK (unattributed_pseudo_calls >= 0),
+    has_pseudo boolean GENERATED ALWAYS AS (pseudo_calls > 0) STORED,
+    unattributed_any boolean GENERATED ALWAYS AS (unattributed_real_calls + unattributed_pseudo_calls > 0) STORED,
+    unattributed_real boolean GENERATED ALWAYS AS (unattributed_real_calls > 0) STORED,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE INDEX IF NOT EXISTS calls_started_at_call_id_idx ON calls (started_at DESC, call_id DESC);
+CREATE INDEX IF NOT EXISTS calls_real_started_idx ON calls (started_at DESC, call_id DESC) WHERE NOT is_pseudo;
 
 
 CREATE TABLE IF NOT EXISTS load_audit (
@@ -187,17 +194,28 @@ CREATE OR REPLACE FUNCTION calls_meta_recompute() RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
 BEGIN
     PERFORM 1 FROM calls_meta WHERE id FOR UPDATE;
-    UPDATE calls_meta SET
-        version = version + 1,
-        first_call = (SELECT min(started_at) FROM calls),
-        last_call = (SELECT max(started_at) FROM calls),
-        first_real = (SELECT min(started_at) FROM calls WHERE NOT is_pseudo),
-        last_real = (SELECT max(started_at) FROM calls WHERE NOT is_pseudo),
-        has_pseudo = EXISTS (SELECT 1 FROM calls WHERE is_pseudo),
-        unattributed_any = EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL),
-        unattributed_real = EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL AND NOT is_pseudo),
+    UPDATE calls_meta m SET
+        version = m.version + 1,
+        first_call = c.first_call,
+        last_call = c.last_call,
+        first_real = c.first_real,
+        last_real = c.last_real,
+        real_calls = c.real_calls,
+        pseudo_calls = c.pseudo_calls,
+        unattributed_real_calls = c.unattributed_real_calls,
+        unattributed_pseudo_calls = c.unattributed_pseudo_calls,
         updated_at = now()
-    WHERE id;
+    FROM (
+        SELECT min(started_at) AS first_call, max(started_at) AS last_call,
+               min(started_at) FILTER (WHERE NOT is_pseudo) AS first_real,
+               max(started_at) FILTER (WHERE NOT is_pseudo) AS last_real,
+               count(*) FILTER (WHERE NOT is_pseudo) AS real_calls,
+               count(*) FILTER (WHERE is_pseudo) AS pseudo_calls,
+               count(*) FILTER (WHERE campaign_id IS NULL AND NOT is_pseudo) AS unattributed_real_calls,
+               count(*) FILTER (WHERE campaign_id IS NULL AND is_pseudo) AS unattributed_pseudo_calls
+        FROM calls
+    ) c
+    WHERE m.id;
 END
 $fn$;
 
@@ -205,31 +223,91 @@ REVOKE ALL ON FUNCTION calls_meta_recompute() FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION calls_meta_apply() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+    cols constant text := 'started_at, is_pseudo, campaign_id';
+    changed text;
+    d record;
+    m record;
+    new_real bigint;
+    new_pseudo bigint;
+    new_first_real timestamptz;
+    new_last_real timestamptz;
+    new_first timestamptz;
+    new_last timestamptz;
 BEGIN
-    IF TG_OP <> 'INSERT' THEN
-        PERFORM calls_meta_recompute();
+    IF TG_OP = 'TRUNCATE' THEN
+        UPDATE calls_meta SET version = version + 1, first_call = NULL, last_call = NULL, first_real = NULL,
+            last_real = NULL, real_calls = 0, pseudo_calls = 0, unattributed_real_calls = 0,
+            unattributed_pseudo_calls = 0, updated_at = now()
+        WHERE id;
+        RETURN NULL;
+    ELSIF TG_OP = 'INSERT' THEN
+        changed := format('SELECT %s, 1 AS sign FROM new_rows', cols);
+    ELSIF TG_OP = 'DELETE' THEN
+        changed := format('SELECT %s, -1 AS sign FROM old_rows', cols);
+    ELSE
+        changed := format('SELECT %1$s, 1 AS sign FROM new_rows UNION ALL SELECT %1$s, -1 FROM old_rows', cols);
+    END IF;
+    EXECUTE format($q$
+        SELECT count(*) AS changed_rows,
+               COALESCE(sum(sign) FILTER (WHERE NOT is_pseudo), 0) AS real_calls,
+               COALESCE(sum(sign) FILTER (WHERE is_pseudo), 0) AS pseudo_calls,
+               COALESCE(sum(sign) FILTER (WHERE campaign_id IS NULL AND NOT is_pseudo), 0) AS unattributed_real,
+               COALESCE(sum(sign) FILTER (WHERE campaign_id IS NULL AND is_pseudo), 0) AS unattributed_pseudo,
+               min(started_at) FILTER (WHERE sign > 0) AS added_first,
+               max(started_at) FILTER (WHERE sign > 0) AS added_last,
+               min(started_at) FILTER (WHERE sign > 0 AND NOT is_pseudo) AS added_first_real,
+               max(started_at) FILTER (WHERE sign > 0 AND NOT is_pseudo) AS added_last_real,
+               min(started_at) FILTER (WHERE sign < 0) AS removed_first,
+               max(started_at) FILTER (WHERE sign < 0) AS removed_last,
+               min(started_at) FILTER (WHERE sign < 0 AND NOT is_pseudo) AS removed_first_real,
+               max(started_at) FILTER (WHERE sign < 0 AND NOT is_pseudo) AS removed_last_real
+        FROM (%s) s
+    $q$, changed) INTO d;
+    IF d.changed_rows = 0 THEN
         RETURN NULL;
     END IF;
-    UPDATE calls_meta m SET
-        version = m.version + 1,
-        first_call = LEAST(m.first_call, n.first_call),
-        last_call = GREATEST(m.last_call, n.last_call),
-        first_real = LEAST(m.first_real, n.first_real),
-        last_real = GREATEST(m.last_real, n.last_real),
-        has_pseudo = m.has_pseudo OR n.has_pseudo,
-        unattributed_any = m.unattributed_any OR n.unattributed_any,
-        unattributed_real = m.unattributed_real OR n.unattributed_real,
+
+    SELECT * INTO m FROM calls_meta WHERE id FOR UPDATE;
+    new_real := m.real_calls + d.real_calls;
+    new_pseudo := m.pseudo_calls + d.pseudo_calls;
+    IF new_real < 0 OR new_pseudo < 0 OR m.unattributed_real_calls + d.unattributed_real < 0
+       OR m.unattributed_pseudo_calls + d.unattributed_pseudo < 0 THEN
+        RAISE EXCEPTION 'calls_meta no longer matches calls; rebuild it with sql/02_rollup.sql';
+    END IF;
+
+    IF new_real = 0 THEN
+        new_first_real := NULL;
+        new_last_real := NULL;
+    ELSIF d.removed_first_real <= m.first_real OR d.removed_last_real >= m.last_real THEN
+        SELECT min(c.started_at), max(c.started_at) INTO new_first_real, new_last_real FROM calls c WHERE NOT c.is_pseudo;
+    ELSE
+        new_first_real := LEAST(m.first_real, d.added_first_real);
+        new_last_real := GREATEST(m.last_real, d.added_last_real);
+    END IF;
+
+    IF new_pseudo = 0 THEN
+        new_first := new_first_real;
+        new_last := new_last_real;
+    ELSIF d.removed_first <= m.first_call OR d.removed_last >= m.last_call THEN
+        SELECT min(c.started_at), max(c.started_at) INTO new_first, new_last FROM calls c;
+    ELSE
+        new_first := LEAST(m.first_call, d.added_first);
+        new_last := GREATEST(m.last_call, d.added_last);
+    END IF;
+
+    UPDATE calls_meta SET
+        version = version + 1,
+        first_call = new_first,
+        last_call = new_last,
+        first_real = new_first_real,
+        last_real = new_last_real,
+        real_calls = new_real,
+        pseudo_calls = new_pseudo,
+        unattributed_real_calls = unattributed_real_calls + d.unattributed_real,
+        unattributed_pseudo_calls = unattributed_pseudo_calls + d.unattributed_pseudo,
         updated_at = now()
-    FROM (
-        SELECT min(started_at) AS first_call, max(started_at) AS last_call,
-               min(started_at) FILTER (WHERE NOT is_pseudo) AS first_real,
-               max(started_at) FILTER (WHERE NOT is_pseudo) AS last_real,
-               COALESCE(bool_or(is_pseudo), false) AS has_pseudo,
-               COALESCE(bool_or(campaign_id IS NULL), false) AS unattributed_any,
-               COALESCE(bool_or(campaign_id IS NULL AND NOT is_pseudo), false) AS unattributed_real
-        FROM new_rows
-    ) n
-    WHERE m.id AND n.first_call IS NOT NULL;
+    WHERE id;
     RETURN NULL;
 END
 $fn$;
@@ -276,7 +354,12 @@ BEGIN
 
     CREATE OR REPLACE TRIGGER calls_meta_on_insert AFTER INSERT ON calls
         REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
-    CREATE OR REPLACE TRIGGER calls_meta_on_change AFTER UPDATE OR DELETE OR TRUNCATE ON calls
+    CREATE OR REPLACE TRIGGER calls_meta_on_delete AFTER DELETE ON calls
+        REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
+    CREATE OR REPLACE TRIGGER calls_meta_on_update AFTER UPDATE ON calls
+        REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
+    CREATE OR REPLACE TRIGGER calls_meta_on_truncate AFTER TRUNCATE ON calls
         FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
     CREATE OR REPLACE TRIGGER calls_meta_on_campaigns AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON campaigns
         FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_bump();

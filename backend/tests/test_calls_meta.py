@@ -81,6 +81,14 @@ def test_meta_is_only_trusted_after_a_recent_matching_check(monkeypatch):
         assert reconcile.meta_is_trusted(now) is trusted
 
 
+def test_diagnostics_flags_a_failed_meta_check(client, monkeypatch):
+    state = reconcile.State(checked_at=datetime.now(UTC), days_checked=790, meta_error="QueryCanceled")
+    monkeypatch.setattr(reconcile, "snapshot", lambda: state)
+    status = queries.get_rollup_status()
+    assert status["ok"] is False
+    assert "QueryCanceled" in status["message"]
+
+
 def test_diagnostics_flags_drifted_meta(client, monkeypatch):
     state = reconcile.State(checked_at=datetime.now(UTC), days_checked=790, meta_matches=False)
     monkeypatch.setattr(reconcile, "snapshot", lambda: state)
