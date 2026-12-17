@@ -488,6 +488,7 @@ JOURNEYS = sql.SQL(
     "WITH f AS ({filtered}), first_booking AS ("
     "SELECT DISTINCT ON (c.caller_number_hash) c.caller_number_hash, c.call_id FROM calls c "
     "WHERE c.outcome = 'booked' AND (%(incl)s OR NOT c.is_pseudo) "
+    "AND c.caller_number_hash IN (SELECT caller_number_hash FROM f WHERE outcome = 'booked') "
     "ORDER BY c.caller_number_hash, c.started_at, c.call_id), "
     "booked AS ("
     "SELECT f.caller_number_hash, f.started_at "
@@ -499,7 +500,8 @@ JOURNEYS = sql.SQL(
     "FROM booked b JOIN calls a ON a.caller_number_hash = b.caller_number_hash AND (%(incl)s OR NOT a.is_pseudo) "
     "GROUP BY b.caller_number_hash, b.started_at), "
     "t AS (SELECT least(calls_to_book, 5)::int AS calls, "
-    "floor(extract(epoch FROM booked_at - first_at) / 86400)::int AS d FROM j)"
+    "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS days "
+    "FROM (SELECT calls_to_book, floor(extract(epoch FROM booked_at - first_at) / 86400)::int AS d FROM j) x)"
 )
 
 
@@ -575,14 +577,13 @@ def get_insights(f: Filters) -> dict:
         for row in _rows(
             cur,
             sql.SQL(
-                "{j} SELECT 'calls' AS kind, calls AS key, count(*) AS count FROM t GROUP BY 2 "
-                "UNION ALL SELECT 'days' AS kind, "
-                "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS key, count(*) AS count "
-                "FROM t GROUP BY 2 ORDER BY 1, 2"
+                "{j} SELECT calls, days, count(*) AS count FROM t GROUP BY GROUPING SETS ((calls), (days)) "
+                "ORDER BY calls, days"
             ).format(j=JOURNEYS.format(filtered=filtered)),
             params,
         ):
-            journeys[row["kind"]].append({"key": row["key"], "count": row["count"]})
+            kind, key = ("calls", row["calls"]) if row["calls"] is not None else ("days", row["days"])
+            journeys[kind].append({"key": key, "count": row["count"]})
         calls_to_book = journeys["calls"]
         days_to_book = journeys["days"]
         segments = _rows(

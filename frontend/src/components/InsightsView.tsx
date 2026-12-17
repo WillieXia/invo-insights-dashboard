@@ -15,11 +15,11 @@ interface Props {
 }
 
 const SECTIONS = [
-  { id: "call-length", title: "Call length", blurb: "Does how long a call lasts tell us anything about how it ends?" },
-  { id: "when", title: "When calls come in", blurb: "Where in the week the clinic answers, and where it loses calls." },
-  { id: "who", title: "Sources and agents", blurb: "Which marketing sources and which people convert best." },
-  { id: "callers", title: "Callers over time", blurb: "Follow callers across calls: recovery, repeat behaviour, and what leads to a booking." },
   { id: "value", title: "Booking value", blurb: "What a booking is worth, and what is left on the table." },
+  { id: "when", title: "When calls come in", blurb: "Where in the week the clinic answers, and where it loses calls." },
+  { id: "call-length", title: "Call length", blurb: "Does how long a call lasts tell us anything about how it ends?" },
+  { id: "callers", title: "Callers over time", blurb: "Follow callers across calls: recovery, repeat behaviour, and what leads to a booking." },
+  { id: "who", title: "Sources and agents", blurb: "Which marketing sources and which people convert best." },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -88,16 +88,16 @@ export function InsightsView({ filters, refreshTick }: Props) {
           </a>
         ))}
       </nav>
-      <Group id="call-length">
-        <DurationByOutcome data={data?.duration ?? null} />
-        <BookingRateByLength bands={data?.duration_bands ?? null} />
+      <Group id="value">
+        <ValueDistribution bins={data?.value_bins ?? null} stats={data?.value_stats ?? null} />
+        <QualifiedPool sources={data?.sources ?? null} />
       </Group>
       <Group id="when">
         <AnswerHeatmap cells={data?.heatmap ?? null} />
       </Group>
-      <Group id="who">
-        <SourceQualityMap sources={data?.sources ?? null} />
-        <AgentBoard agents={data?.agents ?? null} />
+      <Group id="call-length">
+        <DurationByOutcome data={data?.duration ?? null} />
+        <BookingRateByLength bands={data?.duration_bands ?? null} />
       </Group>
       <Group id="callers">
         <MissedRecovery data={data?.missed ?? null} />
@@ -106,9 +106,9 @@ export function InsightsView({ filters, refreshTick }: Props) {
         <DaysToBook data={data?.days_to_book ?? null} />
         <NewVsReturning data={data?.segments ?? null} />
       </Group>
-      <Group id="value">
-        <ValueDistribution bins={data?.value_bins ?? null} stats={data?.value_stats ?? null} />
-        <QualifiedPool sources={data?.sources ?? null} />
+      <Group id="who">
+        <SourceQualityMap sources={data?.sources ?? null} />
+        <AgentBoard agents={data?.agents ?? null} />
       </Group>
     </div>
   );
