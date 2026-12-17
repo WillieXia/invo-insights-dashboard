@@ -70,25 +70,24 @@ The data has campaign budgets, not billed spend, so spend is an estimate: each c
 `psql` must be on `PATH` for the load script. The pool size and timeout come from `DB_POOL_MIN`, `DB_POOL_MAX` and `DB_POOL_TIMEOUT` in `backend/.env`.
 
 ## Pseudo data
-Run `scripts/load.ps1 -Pseudo` (real load plus pseudo) or `scripts/load.ps1 -PseudoOnly` (regenerate and reload only the pseudo rows) to test with two years of history.
+We are working with pseudo data: two years of synthetic calls before the real data starts, marked with `is_pseudo = true`.
 
-`scripts/gen_pseudo.py` reads `data/*.csv` and learns the real mix of sources, offices, outcomes, hours, durations and revenue. It then writes 730 days of calls before the first real call into the git-ignored `pseudo/`:
-- It reuses the real campaign and office ids
-- It adds pseudo-only sources and offices that phase out before the real data starts
-- It targets 10,000 calls a day on average, with each day between 1,000 and 15,000. Weekends are much quieter, quarter-end weeks and seasonal peaks run higher, and daily totals are randomized around that pattern
-- Offices keep their real shares, so the busiest regions naturally get the most calls. Outcomes, answer rates and booking rates vary day to day and by source
-- Phase-outs change the channel and office mix, not the total call volume
-- It adds dated anomalies: an outage, paused ads, a tracking misconfiguration, a pricing change, promo and storm surges, a staffing shortage and holidays
-- Use `-PseudoDailyCalls <n>` to change the daily average (CI uses 300 to keep the generated data small)
+Run `scripts/load.ps1 -Pseudo` (real plus pseudo) or `scripts/load.ps1 -PseudoOnly` (pseudo only). `scripts/gen_pseudo.py` writes the rows to the git-ignored `pseudo/`.
 
-The output is the same every run for a given seed. Generation streams one day at a time, so memory stays low even at full volume.
+What the pseudo data contains:
+- 730 days, 2024-09-01 to 2026-08-31, ending the day before the real data starts
+- About 10,000 calls a day on average, each day between 1,000 and 15,000
+- Weekends much quieter; quarter-end weeks and seasonal peaks busier
+- Real campaign and office ids, plus pseudo-only sources and offices that phase out before the real data
+- Offices in proportion to the real data, so the busiest regions get the most calls
+- Outcomes, answer and booking rates that vary by day and by source
+- Phase-outs that shift the channel and office mix, not total volume
+- Real-data errors at real rates: about 8% of calls with later versions, about 1% of answered calls with no outcome, about 3% with no campaign
+- Pseudo rows enter `raw.calls` and go through the same dedupe as real rows
+- Dated anomalies: outage, paused ads, tracking misconfiguration, pricing change, promo and storm surges, staffing shortage, holidays
+- Same output for the same seed; `-PseudoDailyCalls <n>` sets the daily average (CI uses 300)
 
-Pseudo rows sit in the same tables with `is_pseudo = true` on `calls`, `campaigns` and `locations`. Every endpoint leaves them out unless `include_pseudo=true`. When the switch is on, the dashboard shows:
-- a banner
-- a "Real data starts" line on the volume chart
-- a Pseudo tag in the call feed
-
-A real reload (`scripts/load.ps1` without a pseudo flag) truncates everything, pseudo rows included.
+Pseudo rows sit in the same tables as real rows, with `is_pseudo = true`. Endpoints leave them out unless `include_pseudo=true`. A real reload truncates everything, pseudo rows included.
 
 ## Reliability and diagnostics
 - **Retry:** if the API can't get a database connection, it waits half a second and tries once more. Each retry is recorded as a warning

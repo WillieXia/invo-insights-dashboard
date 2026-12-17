@@ -1,7 +1,7 @@
 TRUNCATE load_audit;
 
 WITH raw_stats AS (
-    SELECT count(*) AS raw_rows, count(DISTINCT call_id) AS distinct_ids FROM raw.calls
+    SELECT count(*) AS raw_rows, count(DISTINCT call_id) AS distinct_ids FROM raw.calls WHERE NOT is_pseudo
 ),
 c AS (
     SELECT * FROM calls WHERE NOT is_pseudo

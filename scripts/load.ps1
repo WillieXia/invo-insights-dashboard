@@ -52,4 +52,4 @@ if ($Pseudo -or $PseudoOnly) {
     psql -v ON_ERROR_STOP=1 -f sql/02_load_pseudo.sql
     if ($LASTEXITCODE -ne 0) { throw "pseudo load failed" }
 }
-psql -c "SELECT (SELECT count(*) FROM raw.calls) AS raw_calls, (SELECT count(*) FROM calls WHERE NOT is_pseudo) AS calls, (SELECT count(*) FROM calls WHERE is_pseudo) AS pseudo_calls, (SELECT count(*) FROM campaigns) AS campaigns, (SELECT count(*) FROM locations) AS locations"
+psql -c "SELECT (SELECT count(*) FROM raw.calls WHERE NOT is_pseudo) AS raw_calls, (SELECT count(*) FROM calls WHERE NOT is_pseudo) AS calls, (SELECT count(*) FROM calls WHERE is_pseudo) AS pseudo_calls, (SELECT count(*) FROM campaigns) AS campaigns, (SELECT count(*) FROM locations) AS locations"
