@@ -125,13 +125,16 @@ def test_timestamp_to_matches_the_inclusive_date_it_ends(client, truth):
     assert by_date == by_instant
 
 
-def test_source_spend_is_budget_times_active_days(client, truth):
+def test_source_spend_is_budget_times_elapsed_active_time(client, truth):
     rows = client.get("/api/outcomes-by-source", params=truth["full"]).json()
     with cursor() as cur:
         cur.execute(
             """
             SELECT c.campaign_id,
-                   (max(cm.daily_budget_usd) * (max(c.started_at)::date - min(c.started_at)::date + 1))::float8 AS spend
+                   (max(cm.daily_budget_usd) * extract(epoch FROM least(
+                       (max(c.started_at)::date + 1)::timestamptz,
+                       (SELECT max(started_at) FROM calls WHERE NOT is_pseudo)
+                   ) - min(c.started_at)::date::timestamptz) / 86400)::float8 AS spend
             FROM calls c JOIN campaigns cm ON cm.campaign_id = c.campaign_id
             WHERE NOT c.is_pseudo
             GROUP BY 1
@@ -257,3 +260,16 @@ def test_hourly_spend_covers_a_partial_last_day(client, truth):
     daily = client.get("/api/history", params=params).json()
     hourly = client.get("/api/history", params={**params, "granularity": "hour"}).json()
     assert sum(h["spend"] for h in hourly) == pytest.approx(sum(d["spend"] for d in daily))
+    with cursor() as cur:
+        cur.execute(
+            "SELECT COALESCE(sum(daily_budget_usd), 0)::float8 AS budget, "
+            "(SELECT max(started_at) FROM calls WHERE NOT is_pseudo) AS clock "
+            "FROM campaigns WHERE NOT is_pseudo AND daily_budget_usd > 0"
+        )
+        row = one(cur)
+    budget, clock = row["budget"], row["clock"]
+    assert max(h["spend"] for h in hourly) <= budget / 24 + 1e-6
+    assert max(d["spend"] for d in daily) <= budget + 1e-6
+    elapsed = (clock - clock.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds() / 86400
+    assert daily[-1]["spend"] <= budget * elapsed + 1e-6
+    assert all(h["spend"] == 0 for h in hourly if h["bucket"] > clock.isoformat())

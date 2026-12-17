@@ -56,13 +56,17 @@ SPEND_BASE = sql.SQL(
     "FROM calls c WHERE {where} AND c.campaign_id IS NOT NULL GROUP BY 1, 2"
 )
 SPANS = sql.SQL(
-    "SELECT campaign_id, sum(calls) AS calls, max(last_day) - min(first_day) + 1 AS days, "
-    "min(first_day) AS first_day, max(last_day) AS last_day FROM spend_base GROUP BY 1"
+    "SELECT campaign_id, sum(calls) AS calls, "
+    "greatest(min(first_day)::timestamptz, %(start)s::timestamptz) AS lo, "
+    "least((max(last_day) + 1)::timestamptz, %(end)s::timestamptz, "
+    "(SELECT max(started_at) FROM calls WHERE %(clock_all)s OR NOT is_pseudo)) AS hi "
+    "FROM spend_base GROUP BY 1"
 )
 
 
 def _spend_ctes(f: Filters) -> tuple[sql.Composable, dict]:
     where, params = _where(replace(f, outcomes=(), locations=()))
+    params["clock_all"] = f.include_pseudo
     picked = sql.SQL("TRUE")
     if f.locations:
         picked = sql.SQL("location_id = ANY(%(location_ids)s)")
@@ -72,7 +76,7 @@ def _spend_ctes(f: Filters) -> tuple[sql.Composable, dict]:
         "picked AS (SELECT location_id, campaign_id, calls FROM spend_base WHERE {picked}), "
         "allocated AS ("
         "SELECT p.location_id, p.campaign_id, "
-        "(cm.daily_budget_usd * s.days * p.calls / s.calls)::float8 AS spend "
+        "(cm.daily_budget_usd * extract(epoch FROM s.hi - s.lo) / 86400 * p.calls / s.calls)::float8 AS spend "
         "FROM picked p JOIN spans s ON s.campaign_id = p.campaign_id "
         "JOIN campaigns cm ON cm.campaign_id = p.campaign_id)"
     ).format(base=SPEND_BASE.format(where=where), spans=SPANS, picked=picked)
@@ -297,12 +301,10 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
         """
         WITH {ctes},
         campaign_spend AS (SELECT campaign_id, sum(spend) AS spend FROM allocated GROUP BY 1),
-        daily_spend AS (
-            SELECT d::date AS day, sum(cs.spend / s.days) AS spend
+        rates AS (
+            SELECT s.lo, s.hi, cs.spend / NULLIF(extract(epoch FROM s.hi - s.lo), 0) AS per_second
             FROM campaign_spend cs
             JOIN spans s ON s.campaign_id = cs.campaign_id
-            CROSS JOIN generate_series(s.first_day, s.last_day, interval '1 day') AS d
-            GROUP BY 1
         ),
         f AS (
             SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
@@ -319,7 +321,14 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
                 %(step)s::interval
             ) AS bucket
         ),
-        b AS (SELECT bucket, count(*) OVER (PARTITION BY bucket::date) AS per_day FROM series)
+        bucket_spend AS (
+            SELECT b.bucket,
+                   sum(r.per_second * extract(epoch FROM
+                       least(b.bucket + %(step)s::interval, r.hi) - greatest(b.bucket, r.lo))) AS spend
+            FROM series b
+            JOIN rates r ON r.lo < b.bucket + %(step)s::interval AND r.hi > b.bucket
+            GROUP BY 1
+        )
         SELECT b.bucket,
                count(f.bucket) AS calls,
                count(*) FILTER (WHERE f.answered) AS answered,
@@ -329,10 +338,10 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
                count(*) FILTER (WHERE f.paid) AS paid_calls,
                count(*) FILTER (WHERE f.paid AND f.outcome = 'booked') AS paid_booked,
                COALESCE(sum(f.revenue_usd) FILTER (WHERE f.paid), 0)::float8 AS paid_revenue,
-               COALESCE(max(ds.spend) / max(b.per_day), 0)::float8 AS spend
-        FROM b
+               COALESCE(max(bs.spend), 0)::float8 AS spend
+        FROM series b
         LEFT JOIN f ON f.bucket = b.bucket
-        LEFT JOIN daily_spend ds ON ds.day = b.bucket::date
+        LEFT JOIN bucket_spend bs ON bs.bucket = b.bucket
         GROUP BY b.bucket
         ORDER BY b.bucket
         """

@@ -31,7 +31,7 @@ export function SpendStrip({ metrics, deltas, label, emptyText, filtered, office
           key: "spend",
           label: "Est. ad spend (budget-based)",
           value: formatUsd(metrics.spend),
-          note: officeShare ? "selected offices' share of budget" : "daily budget × active days",
+          note: officeShare ? "selected offices' share of budget" : "daily budget × active time",
           hint: SPEND_HINTS.spend,
           accent: "#0d9488",
           delta: delta("spend"),

@@ -68,7 +68,7 @@ export const LEAD_CALL =
 
 export const SPEND_HINTS = {
   spend:
-    "Each campaign's daily budget × days from its first to last call in this range. Assumes the full budget was spent; actual billed spend may be lower. With an office filter, only those offices' share of each campaign's calls counts.",
+    "Each campaign's daily budget × the time it was active in this range, from the start of its first call day to the end of its last, billed only up to the latest call in the data, so a partial day counts only the hours so far. Assumes the full budget was spent; actual billed spend may be lower. With an office filter, only those offices' share of each campaign's calls counts.",
   costPerCall: `Estimated ad spend ÷ lead calls. ${LEAD_CALL} This is what it costs in ads to win one, not a fee per call. Organic, direct and unattributed calls are excluded.`,
   costPerBooking: "Estimated ad spend ÷ appointments booked from lead calls (calls from paid campaigns). Lower is better.",
   roas: "Return on ad spend: booked revenue from lead calls ÷ estimated ad spend. 3.0× means $3 of booked revenue for every $1 of ads; below 1.0× the ads cost more than they brought in.",
