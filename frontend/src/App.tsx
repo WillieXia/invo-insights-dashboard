@@ -5,12 +5,16 @@ import { DiagnosticsView } from "./components/DiagnosticsView";
 import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
 import { Hero } from "./components/Hero";
 import { KpiStrip } from "./components/KpiStrip";
+import { OfficeMap } from "./components/OfficeMap";
 import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
+import { ReturnBySource } from "./components/ReturnBySource";
+import { SpendStrip } from "./components/SpendStrip";
 import { VolumeChart } from "./components/VolumeChart";
 import { POLL_BACKGROUND_MS, POLL_VISIBLE_MS, formatUtc, hintLabel, toneOf } from "./diagnostics";
-import { compareSummaries, comparisonWindows } from "./period";
+import { compareSummaries, comparisonWindows, spendDeltas } from "./period";
 import type { ComparisonWindows, PriorResult } from "./period";
+import { paidTotals, spendMetrics, validity } from "./spend";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
 import { useDiagnostics } from "./useDiagnostics";
@@ -19,7 +23,9 @@ import type {
   FilterOptions,
   Filters,
   Granularity,
+  HistoryPoint,
   KpiSummary,
+  OfficeMetrics,
   Outcome,
   RangeKey,
   SourceOutcomes,
@@ -64,6 +70,7 @@ function readFilters(): Filters {
     from,
     to,
     sources: p.getAll("source").filter((s) => SOURCE_ID_PATTERN.test(s)),
+    locations: p.getAll("location").filter((l) => SOURCE_ID_PATTERN.test(l)),
     outcomes: p.getAll("outcome").filter((o): o is Outcome => (OUTCOMES as readonly string[]).includes(o)),
     pseudo: p.get("pseudo") === "1",
   };
@@ -78,6 +85,7 @@ function writeFilters(f: Filters, granularity: Granularity, tab: Tab) {
     p.set("range", f.range);
   }
   f.sources.forEach((s) => p.append("source", s));
+  f.locations.forEach((l) => p.append("location", l));
   f.outcomes.forEach((o) => p.append("outcome", o));
   if (f.pseudo) p.set("pseudo", "1");
   p.set("view", granularity);
@@ -95,6 +103,8 @@ export default function App() {
   );
   const [summary, setSummary] = useState<KpiSummary | null>(null);
   const [bySource, setBySource] = useState<SourceOutcomes[] | null>(null);
+  const [history, setHistory] = useState<{ key: string; points: HistoryPoint[] } | null>(null);
+  const [offices, setOffices] = useState<{ key: string; rows: OfficeMetrics[] } | null>(null);
   const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -137,9 +147,13 @@ export default function App() {
   useEffect(() => {
     if (!options) return;
     const known = new Set(options.sources.map((s) => s.id));
+    const offices = new Set(options.locations.map((l) => l.id));
     setFilters((f) => {
       const kept = f.sources.filter((s) => known.has(s));
-      return kept.length === f.sources.length ? f : { ...f, sources: kept };
+      const keptOffices = f.locations.filter((l) => offices.has(l));
+      return kept.length === f.sources.length && keptOffices.length === f.locations.length
+        ? f
+        : { ...f, sources: kept, locations: keptOffices };
     });
   }, [options]);
 
@@ -174,6 +188,38 @@ export default function App() {
       });
     return () => controller.abort();
   }, [settled]);
+
+  useEffect(() => {
+    if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
+    const { filters: current, windows: span } = settled;
+    const controller = new AbortController();
+    const key = JSON.stringify(current);
+    api
+      .offices({ ...current, to: span.currentTo }, controller.signal)
+      .then((rows) => setOffices({ key, rows }))
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return;
+        setOffices(null);
+        setError(e.message);
+      });
+    return () => controller.abort();
+  }, [settled]);
+
+  useEffect(() => {
+    if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
+    const { filters: current, windows: span } = settled;
+    const controller = new AbortController();
+    const key = JSON.stringify([current, volumeGranularity]);
+    api
+      .history({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
+      .then((points) => setHistory({ key, points }))
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return;
+        setHistory(null);
+        setError(e.message);
+      });
+    return () => controller.abort();
+  }, [settled, volumeGranularity]);
 
   useEffect(() => {
     if (!requested || !requested.from || !requested.to) return;
@@ -225,6 +271,12 @@ export default function App() {
   const paired = summary && summaryFor === settled && priorResult?.for === settled ? priorResult.result : null;
   const comparison = summary && paired ? compareSummaries(summary, paired) : null;
   const compareLabel = windows?.prior?.label ?? null;
+  const historyPoints = history && history.key === JSON.stringify([requested, volumeGranularity]) ? history.points : null;
+  const officeRows = offices && offices.key === JSON.stringify(requested) ? offices.rows : null;
+  const valid = useMemo(() => validity(requested?.outcomes ?? []), [requested]);
+  const spend = useMemo(() => (bySource ? spendMetrics(paidTotals(bySource), valid) : null), [bySource, valid]);
+  const priorSpend = paired?.status === "ok" ? spendMetrics(paidTotals(paired.rows), valid) : null;
+  const spendChange = spend && paired && comparison ? spendDeltas(spend, priorSpend) : null;
 
   return (
     <div className="shell">
@@ -312,6 +364,7 @@ export default function App() {
               dates={`${formatDay(effective.from)} to ${formatDay(effective.to)} · Inbound call performance by marketing source`}
               sources={bySource}
               priorSources={paired?.status === "ok" ? paired.rows : null}
+              roasValid={valid.perBooking}
             >
               <FilterBar options={loaded} filters={filters} onChange={setFilters} />
             </Hero>
@@ -345,7 +398,20 @@ export default function App() {
               realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
             />
           </div>
-          <OutcomesBySource data={bySource} />
+          <SpendStrip
+            metrics={spend}
+            deltas={spendChange}
+            label={compareLabel}
+            emptyText={comparison?.emptyText ?? ""}
+            filtered={(requested?.outcomes.length ?? 0) > 0}
+            officeShare={(requested?.locations.length ?? 0) > 0}
+            history={historyPoints}
+            granularity={volumeGranularity}
+            valid={valid}
+          />
+          <ReturnBySource data={bySource} valid={valid} />
+          <OutcomesBySource data={bySource && bySource.filter((s) => s.total > 0)} />
+          <OfficeMap data={officeRows} valid={valid} />
           {requested && requested.from && requested.to && <CallFeed filters={requested} />}
         </main>
       )}

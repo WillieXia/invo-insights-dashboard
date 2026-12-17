@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { delta } from "../period";
 import type { Delta } from "../period";
 import type { KpiSummary, SourceOutcomes } from "../types";
+import { formatRoas } from "../spend";
 import { DeltaBadge } from "./DeltaBadge";
+import { InfoHint } from "./InfoHint";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const money2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
@@ -12,6 +14,7 @@ const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
+const count = new Intl.NumberFormat("en-US");
 const TOP = 5;
 const ARROWS = { up: "▲", down: "▼", flat: "■" } as const;
 
@@ -24,12 +27,21 @@ interface Props {
   dates: string;
   sources: SourceOutcomes[] | null;
   priorSources: SourceOutcomes[] | null;
+  roasValid: boolean;
   children: ReactNode;
 }
 
-function TopSources({ sources, priorSources }: { sources: SourceOutcomes[]; priorSources: SourceOutcomes[] | null }) {
+function TopSources({
+  sources,
+  priorSources,
+  roasValid,
+}: {
+  sources: SourceOutcomes[];
+  priorSources: SourceOutcomes[] | null;
+  roasValid: boolean;
+}) {
   const total = sources.reduce((sum, s) => sum + s.revenue, 0);
-  const top = [...sources].sort((a, b) => b.revenue - a.revenue).slice(0, TOP);
+  const top = sources.filter((s) => s.revenue > 0).sort((a, b) => b.revenue - a.revenue).slice(0, TOP);
   const max = top[0]?.revenue ?? 0;
   const prior = new Map((priorSources ?? []).map((s) => [s.source_id, s.revenue]));
 
@@ -52,6 +64,7 @@ function TopSources({ sources, priorSources }: { sources: SourceOutcomes[]; prio
                   <span className="hero-source-name" title={s.source}>
                     {s.source}
                   </span>
+                  <span className="hero-source-roas">{s.spend <= 0 ? "no spend" : roasValid ? `${formatRoas(s.revenue / s.spend)} ROAS` : "ROAS n/a"}</span>
                   <span className="hero-source-value">{compact.format(s.revenue)}</span>
                 </div>
                 <div className="hero-source-row">
@@ -72,7 +85,18 @@ function TopSources({ sources, priorSources }: { sources: SourceOutcomes[]; prio
   );
 }
 
-export function Hero({ summary, delta: change, label, emptyText, rangeLabel, dates, sources, priorSources, children }: Props) {
+export function Hero({
+  summary,
+  delta: change,
+  label,
+  emptyText,
+  rangeLabel,
+  dates,
+  sources,
+  priorSources,
+  roasValid,
+  children,
+}: Props) {
   return (
     <section className="hero" aria-label="Booked revenue">
       <div className="hero-bg" aria-hidden="true">
@@ -84,11 +108,19 @@ export function Hero({ summary, delta: change, label, emptyText, rangeLabel, dat
         <div className="hero-value">{summary ? money.format(summary.revenue) : "—"}</div>
         <div className="hero-meta">
           <DeltaBadge delta={change} label={label} emptyText={emptyText} variant="hero" showLabel />
-          {summary && <span>{money2.format(summary.revenue_per_call)} per call</span>}
+          {summary && (
+            <span className="hero-per-call">
+              {money2.format(summary.revenue_per_call)} booked revenue per call
+              <InfoHint
+                align="left"
+                text={`Booked revenue (${money.format(summary.revenue)}) ÷ every call in this range (${count.format(summary.calls)}), answered or not, booked or not. Only booked calls carry revenue (${count.format(summary.booked)} here), so this is the average value one inbound call brings in.`}
+              />
+            </span>
+          )}
         </div>
         <p className="hero-sub">{dates}</p>
       </div>
-      {sources && sources.length > 0 && <TopSources sources={sources} priorSources={priorSources} />}
+      {sources && sources.length > 0 && <TopSources sources={sources} priorSources={priorSources} roasValid={roasValid} />}
       <div className="hero-controls">{children}</div>
     </section>
   );

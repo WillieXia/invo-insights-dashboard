@@ -1,8 +1,10 @@
 import type {
   CallRow,
+  HistoryPoint,
   FilterOptions,
   Filters,
   Granularity,
+  OfficeMetrics,
   SourceOutcomes,
   Summary,
   VolumePoint,
@@ -16,6 +18,7 @@ function toParams(filters: Filters, extra: Record<string, string> = {}): string 
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
   filters.sources.forEach((s) => params.append("source", s));
+  filters.locations.forEach((l) => params.append("location", l));
   filters.outcomes.forEach((o) => params.append("outcome", o));
   if (filters.pseudo) params.set("include_pseudo", "true");
   Object.entries(extra).forEach(([k, v]) => params.set(k, v));
@@ -48,7 +51,7 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
     if (!signal?.aborted) {
       requestLog.record({ path, status: response.status, message, retryAfter: response.headers.get("Retry-After") });
     }
-    throw new Error(message);
+    throw new Error(`${message} (${path.split("?")[0]})`);
   }
   return response.json() as Promise<T>;
 }
@@ -69,6 +72,9 @@ export const api = {
     getJson<Summary>(`/api/summary?${toParams(f)}`, signal),
   outcomesBySource: (f: Filters, signal?: AbortSignal) =>
     getJson<SourceOutcomes[]>(`/api/outcomes-by-source?${toParams(f)}`, signal),
+  history: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
+    getJson<HistoryPoint[]>(`/api/history?${toParams(f, { granularity })}`, signal),
+  offices: (f: Filters, signal?: AbortSignal) => getJson<OfficeMetrics[]>(`/api/offices?${toParams(f)}`, signal),
   volume: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<VolumePoint[]>(`/api/volume?${toParams(f, { granularity })}`, signal),
   calls: (f: Filters, limit: number, cursor?: CallCursor, signal?: AbortSignal) =>

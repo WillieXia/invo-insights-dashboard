@@ -3,11 +3,15 @@
 Inbound call insights for a marketing manager: which marketing sources bring in the calls that matter, how calls turn out, and how volume moves over time. Postgres 18, FastAPI and React, running locally.
 
 ## What the dashboard shows
-- **Headline numbers:** booked revenue, calls, answer rate, bookings, qualified leads and revenue per call. Each one is compared with the same number of days just before the range (for example, "vs prior 7 days"). When the range ends on the latest, partial day, both windows stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. If the prior window starts before the loaded data, the card shows "No prior data"
+- **Headline:** booked revenue, booked revenue per call (hover shows the formula) and the top five sources with ROAS.
+- **Headline numbers:** calls, answer rate, bookings and qualified leads. Each one is compared with the same number of days just before the range (for example, "vs prior 7 days"). When the range ends on the latest, partial day, both windows stop at the latest call's time of day, so the partial day is compared with the same hours of the matching prior day. If the prior window starts before the loaded data, the card shows "No prior data"
 - **Outcomes by marketing source:** booked, qualified lead, not qualified, missed, voicemail and unknown per campaign, as counts or shares, plus an outcome-mix donut
 - **Call volume over time:** daily for any range, hourly for ranges up to 31 days
+- **Ad spend & return:** estimated ad spend, ad cost per lead call, ad cost per booking and ROAS, each with prior-period change and a click-to-expand history
+- **Return by source:** spend, revenue, ROAS and costs per source, with hover definitions
+- **Offices map:** office pins on a US map sized by revenue; hover for revenue, spend, ROAS, cost per booking, calls, answer and booking rates and agents
 - **Recent calls feed:** time, source, office, outcome, duration and revenue, with "Load more" paging
-- **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source and outcome. The filters are kept in the URL, so a view can be shared
+- **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source, office and outcome. The filters are kept in the URL, so a view can be shared
 - **Refresh:** automatic every hour, plus a Refresh button
 - **Pseudo data switch:** adds two years of synthetic history for testing (see Pseudo data). It is off by default
 - **Diagnostics tab:** database status, connection pool, retries and failed requests (see Reliability and diagnostics)
@@ -41,13 +45,18 @@ If any step fails, the whole load rolls back and the previous data stays. `data/
 |---|---|
 | `GET /api/health` | `200` when the database answers a `SELECT 1`, `503` when it doesn't |
 | `GET /api/diagnostics` | status, database check, pool state, counters and recent events |
-| `GET /api/filters` | sources, outcomes, first and last call, maximum range, where real data starts, whether pseudo data exists |
+| `GET /api/filters` | sources, offices, outcomes, first and last call, maximum range, where real data starts, whether pseudo data exists |
 | `GET /api/summary` | calls, answered, answer rate, bookings, qualified leads, booking rate, revenue, revenue per call |
-| `GET /api/outcomes-by-source` | outcome counts and revenue per marketing source |
+| `GET /api/outcomes-by-source` | outcome counts, revenue and estimated ad spend per marketing source; spend ignores the outcome filter, so a paid source with no matching calls is still listed with zero counts |
 | `GET /api/volume?granularity=day\|hour` | calls, answered and bookings per bucket; hourly is limited to 31 days |
+| `GET /api/history?granularity=day\|hour` | per-bucket calls, outcomes, revenue, paid calls, paid bookings, paid revenue and estimated spend |
+| `GET /api/offices` | per-office calls, answered, booked, qualified, missed, revenue, allocated spend and agents |
 | `GET /api/calls?limit=&before=&before_id=` | recent calls, newest first; page with the last row's `started_at` and `call_id` |
 
-Shared filters: `from` and `to` (a date-only `to` includes that whole day), `source` (campaign id, repeatable; `unattributed` for calls with no campaign), `outcome` (repeatable) and `include_pseudo`. Ranges are limited to 1,096 days. Bad input returns `400` or `422` and never reaches SQL.
+Shared filters: `from` and `to` (a date-only `to` includes that whole day), `source` (campaign id, repeatable; `unattributed` for calls with no campaign), `location` (office id, repeatable), `outcome` (repeatable) and `include_pseudo`. Ranges are limited to 1,096 days. Bad input returns `400` or `422` and never reaches SQL.
+
+### Ad spend
+The data has campaign budgets, not billed spend, so spend is an estimate: each campaign's `daily_budget_usd` × its active time in the range, from the start of its first call day to the end of its last call day, cut off at the range end and at the latest call in the data, so a partial last day is billed only for the hours elapsed. Hourly and daily history split that spend by each bucket's overlap with the active time. Spend is split across offices by each office's share of that campaign's calls; an office filter keeps only the selected offices' share, and the outcome filter never changes spend. Ad cost per lead call = spend ÷ calls from paid campaigns; ad cost per booking = spend ÷ paid bookings; ROAS = paid revenue ÷ spend. Office pins are placed at the city for each office's timezone because `locations` has no coordinates.
 
 ## Setup
 1. Copy `.env.example` to `.env` and set `PGPASSWORD` (admin, used only for schema setup). Set a password for `pipeline_role` with `ALTER ROLE pipeline_role PASSWORD '...'` as the admin, put it in `PIPELINE_PASSWORD`, put the CSVs in `data/`, then run `scripts/load.ps1`
