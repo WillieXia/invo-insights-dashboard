@@ -90,6 +90,19 @@ CREATE TABLE IF NOT EXISTS calls_daily (
 CREATE UNIQUE INDEX IF NOT EXISTS calls_daily_grain_idx ON calls_daily
     (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo) NULLS NOT DISTINCT;
 
+CREATE TABLE IF NOT EXISTS calls_meta (
+    id boolean PRIMARY KEY DEFAULT true CHECK (id),
+    version bigint NOT NULL DEFAULT 0,
+    first_call timestamptz,
+    last_call timestamptz,
+    first_real timestamptz,
+    last_real timestamptz,
+    has_pseudo boolean NOT NULL DEFAULT false,
+    unattributed_any boolean NOT NULL DEFAULT false,
+    unattributed_real boolean NOT NULL DEFAULT false,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 
 CREATE TABLE IF NOT EXISTS load_audit (
     check_name text PRIMARY KEY,
@@ -163,12 +176,75 @@ BEGIN
     IF pg_trigger_depth() > 1 OR current_setting('invo.rollup_rebuild', true) = 'on' THEN
         RETURN NULL;
     END IF;
-    RAISE EXCEPTION 'calls_daily is maintained by triggers on calls and cannot be written directly'
-        USING HINT = 'Change calls instead, or rebuild calls_daily with sql/02_rollup.sql.';
+    RAISE EXCEPTION '% is maintained by triggers on calls and cannot be written directly', TG_TABLE_NAME
+        USING HINT = format('Change calls instead, or rebuild %s with sql/02_rollup.sql.', TG_TABLE_NAME);
 END
 $fn$;
 
 REVOKE ALL ON FUNCTION calls_daily_guard() FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION calls_meta_recompute() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+BEGIN
+    PERFORM 1 FROM calls_meta WHERE id FOR UPDATE;
+    UPDATE calls_meta SET
+        version = version + 1,
+        first_call = (SELECT min(started_at) FROM calls),
+        last_call = (SELECT max(started_at) FROM calls),
+        first_real = (SELECT min(started_at) FROM calls WHERE NOT is_pseudo),
+        last_real = (SELECT max(started_at) FROM calls WHERE NOT is_pseudo),
+        has_pseudo = EXISTS (SELECT 1 FROM calls WHERE is_pseudo),
+        unattributed_any = EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL),
+        unattributed_real = EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL AND NOT is_pseudo),
+        updated_at = now()
+    WHERE id;
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION calls_meta_recompute() FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION calls_meta_apply() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+BEGIN
+    IF TG_OP <> 'INSERT' THEN
+        PERFORM calls_meta_recompute();
+        RETURN NULL;
+    END IF;
+    UPDATE calls_meta m SET
+        version = m.version + 1,
+        first_call = LEAST(m.first_call, n.first_call),
+        last_call = GREATEST(m.last_call, n.last_call),
+        first_real = LEAST(m.first_real, n.first_real),
+        last_real = GREATEST(m.last_real, n.last_real),
+        has_pseudo = m.has_pseudo OR n.has_pseudo,
+        unattributed_any = m.unattributed_any OR n.unattributed_any,
+        unattributed_real = m.unattributed_real OR n.unattributed_real,
+        updated_at = now()
+    FROM (
+        SELECT min(started_at) AS first_call, max(started_at) AS last_call,
+               min(started_at) FILTER (WHERE NOT is_pseudo) AS first_real,
+               max(started_at) FILTER (WHERE NOT is_pseudo) AS last_real,
+               COALESCE(bool_or(is_pseudo), false) AS has_pseudo,
+               COALESCE(bool_or(campaign_id IS NULL), false) AS unattributed_any,
+               COALESCE(bool_or(campaign_id IS NULL AND NOT is_pseudo), false) AS unattributed_real
+        FROM new_rows
+    ) n
+    WHERE m.id AND n.first_call IS NOT NULL;
+    RETURN NULL;
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION calls_meta_apply() FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION calls_meta_bump() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+BEGIN
+    UPDATE calls_meta SET version = version + 1, updated_at = now() WHERE id;
+    RETURN NULL;
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION calls_meta_bump() FROM PUBLIC;
 
 DO $$
 BEGIN
@@ -194,6 +270,21 @@ BEGIN
     FROM calls
     WHERE NOT EXISTS (SELECT 1 FROM calls_daily)
     GROUP BY 1, 2, 3, 4, 5, 6, 7;
+
+    CREATE OR REPLACE TRIGGER calls_meta_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON calls_meta
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
+
+    CREATE OR REPLACE TRIGGER calls_meta_on_insert AFTER INSERT ON calls
+        REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
+    CREATE OR REPLACE TRIGGER calls_meta_on_change AFTER UPDATE OR DELETE OR TRUNCATE ON calls
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_apply();
+    CREATE OR REPLACE TRIGGER calls_meta_on_campaigns AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON campaigns
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_bump();
+    CREATE OR REPLACE TRIGGER calls_meta_on_locations AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON locations
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_bump();
+
+    INSERT INTO calls_meta (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+    PERFORM calls_meta_recompute();
 
     PERFORM set_config('invo.rollup_rebuild', 'off', true);
 END
@@ -224,3 +315,4 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA raw GRANT USAGE ON SEQUENCES TO pipeline_role
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dashboard_role;
 
 REVOKE INSERT, DELETE, TRUNCATE ON calls_daily FROM pipeline_role;
+REVOKE INSERT, DELETE, TRUNCATE ON calls_meta FROM pipeline_role;

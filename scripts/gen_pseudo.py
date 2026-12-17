@@ -252,6 +252,7 @@ class Office:
 @dataclass
 class Profile:
     first_real: datetime
+    last_real: datetime
     real_days: int
     sources: list[Source]
     offices: list[Office]
@@ -273,6 +274,11 @@ class Window:
 
     def days(self) -> list[date]:
         return [self.start + timedelta(days=i) for i in range((self.end - self.start).days)]
+
+
+def pseudo_window(profile: Profile, history_days: int) -> Window:
+    start = profile.first_real.date() - timedelta(days=history_days)
+    return Window(start, profile.last_real.date() + timedelta(days=1))
 
 
 def parse_stamp(value: str) -> datetime:
@@ -401,6 +407,7 @@ def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict
 
     return Profile(
         first_real=first,
+        last_real=last,
         real_days=real_days,
         sources=sources,
         offices=offices,
@@ -767,7 +774,9 @@ def positive_int(value: str) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate pseudo calls that precede the real data")
+    parser = argparse.ArgumentParser(
+        description="Generate pseudo calls for the history before the real data and alongside it"
+    )
     parser.add_argument("--data", type=Path, default=ROOT / "data")
     parser.add_argument("--out", type=Path, default=ROOT / "pseudo")
     parser.add_argument("--seed", type=int, default=SEED)
@@ -778,8 +787,7 @@ def main() -> None:
     profile = build_profile(
         read_csv(args.data / "calls.csv"), read_csv(args.data / "campaigns.csv"), read_csv(args.data / "locations.csv")
     )
-    end = profile.first_real.date()
-    window = Window(end - timedelta(days=args.days), end)
+    window = pseudo_window(profile, args.days)
     campaigns, locations = pseudo_dimensions(profile)
 
     args.out.mkdir(parents=True, exist_ok=True)

@@ -14,11 +14,26 @@ actual AS (
 UNION ALL
 (SELECT * FROM actual EXCEPT ALL SELECT * FROM expected);
 
-CREATE TEMP TABLE rollup_steps (step text, drift bigint, rolled bigint);
+CREATE TEMP VIEW meta_drift AS
+SELECT m.version,
+       (m.first_call, m.last_call, m.first_real, m.last_real, m.has_pseudo, m.unattributed_any, m.unattributed_real)
+           IS DISTINCT FROM (
+               (SELECT min(started_at) FROM calls), (SELECT max(started_at) FROM calls),
+               (SELECT min(started_at) FROM calls WHERE NOT is_pseudo),
+               (SELECT max(started_at) FROM calls WHERE NOT is_pseudo),
+               EXISTS (SELECT 1 FROM calls WHERE is_pseudo),
+               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL),
+               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL AND NOT is_pseudo)
+           ) AS drifted
+FROM calls_meta m;
+
+CREATE TEMP TABLE rollup_steps (ord integer GENERATED ALWAYS AS IDENTITY, step text, drift bigint, rolled bigint, meta_drifted boolean, meta_version bigint);
 CREATE FUNCTION pg_temp.record_step(label text) RETURNS void LANGUAGE sql AS $$
-    INSERT INTO rollup_steps SELECT label, (SELECT count(*) FROM rollup_drift), (SELECT count(*) FROM calls_daily)
+    INSERT INTO rollup_steps (step, drift, rolled, meta_drifted, meta_version)
+    SELECT label, (SELECT count(*) FROM rollup_drift), (SELECT count(*) FROM calls_daily),
+           COALESCE((SELECT drifted FROM meta_drift), true), (SELECT version FROM meta_drift)
 $$;
-GRANT SELECT ON rollup_drift TO pipeline_role;
+GRANT SELECT ON rollup_drift, meta_drift TO pipeline_role;
 GRANT INSERT, SELECT ON rollup_steps TO pipeline_role;
 
 SELECT pg_temp.record_step('loaded');
@@ -40,6 +55,9 @@ SELECT pg_temp.record_step('pipeline delete');
 DELETE FROM calls WHERE call_id IN (SELECT call_id FROM calls WHERE NOT is_pseudo ORDER BY call_id LIMIT 50);
 SELECT pg_temp.record_step('pipeline delete real');
 
+DELETE FROM calls WHERE NOT is_pseudo;
+SELECT pg_temp.record_step('pipeline delete all real');
+
 RESET ROLE;
 
 UPDATE calls
@@ -50,6 +68,11 @@ SELECT pg_temp.record_step('admin update');
 
 UPDATE calls SET agent_id = agent_id WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id LIMIT 100);
 SELECT pg_temp.record_step('no-op update');
+
+UPDATE campaigns SET name = name WHERE false;
+SELECT pg_temp.record_step('campaigns change');
+UPDATE locations SET name = name WHERE false;
+SELECT pg_temp.record_step('locations change');
 
 SET LOCAL ROLE pipeline_role;
 TRUNCATE calls;
@@ -65,7 +88,11 @@ BEGIN
         'DELETE FROM calls_daily WHERE false',
         'UPDATE calls_daily SET calls = calls WHERE false',
         'INSERT INTO calls_daily SELECT * FROM calls_daily WHERE false',
-        'TRUNCATE calls_daily'
+        'TRUNCATE calls_daily',
+        'DELETE FROM calls_meta WHERE false',
+        'UPDATE calls_meta SET version = version WHERE false',
+        'INSERT INTO calls_meta (id) SELECT id FROM calls_meta WHERE false',
+        'TRUNCATE calls_meta'
     ] LOOP
         BEGIN
             EXECUTE attempt;
@@ -77,7 +104,7 @@ BEGIN
 END
 $$;
 
-SELECT step, drift, rolled FROM rollup_steps;
+SELECT step, drift, rolled, meta_drifted, meta_version FROM rollup_steps ORDER BY ord;
 SELECT attempt, blocked FROM rollup_guard;
 
 DO $$
@@ -88,12 +115,22 @@ BEGIN
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'calls_daily drifted from calls after: %', bad;
     END IF;
+    SELECT string_agg(step, ', ') INTO bad FROM rollup_steps WHERE meta_drifted;
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'calls_meta drifted from calls after: %', bad;
+    END IF;
+    SELECT string_agg(s.step, ', ') INTO bad
+    FROM (SELECT step, meta_version, lag(meta_version) OVER (ORDER BY ord) AS previous FROM rollup_steps) s
+    WHERE s.previous IS NOT NULL AND s.meta_version <= s.previous;
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'calls_meta version did not advance after: %', bad;
+    END IF;
     IF (SELECT rolled FROM rollup_steps WHERE step = 'loaded') = 0 THEN
         RAISE EXCEPTION 'calls_daily was empty before the check started';
     END IF;
     SELECT string_agg(attempt, ', ') INTO bad FROM rollup_guard WHERE NOT blocked;
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION 'admin wrote calls_daily directly: %', bad;
+        RAISE EXCEPTION 'admin wrote calls_daily or calls_meta directly: %', bad;
     END IF;
     IF (SELECT rolled FROM rollup_steps WHERE step = 'pipeline truncate') <> 0 THEN
         RAISE EXCEPTION 'truncating calls left rows in calls_daily';

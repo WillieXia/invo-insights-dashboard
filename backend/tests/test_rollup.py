@@ -292,7 +292,14 @@ NOT_ROLLED_UP = {
     "updated_at",
     "dq_flag",
 }
-TRIGGERS = {"calls_daily_on_insert", "calls_daily_on_delete", "calls_daily_on_update", "calls_daily_on_truncate"}
+TRIGGERS = {
+    "calls_daily_on_insert",
+    "calls_daily_on_delete",
+    "calls_daily_on_update",
+    "calls_daily_on_truncate",
+    "calls_meta_on_insert",
+    "calls_meta_on_change",
+}
 
 
 def _columns(table: str) -> set[str]:
@@ -329,11 +336,13 @@ def test_calls_changes_are_mirrored_by_triggers(client):
         assert any(c.startswith("search_path=") for c in rows[name]["proconfig"])
 
 
-def test_direct_rollup_writes_are_guarded(client):
+@pytest.mark.parametrize("table,guard", [("calls_daily", "calls_daily_guard"), ("calls_meta", "calls_meta_guard")])
+def test_direct_rollup_writes_are_guarded(client, table, guard):
     with cursor() as cur:
         cur.execute(
             "SELECT t.tgenabled, t.tgtype, p.prosecdef FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid "
-            "WHERE t.tgrelid = 'public.calls_daily'::regclass AND t.tgname = 'calls_daily_guard'"
+            "WHERE t.tgrelid = %s::regclass AND t.tgname = %s",
+            (f"public.{table}", guard),
         )
         row = one(cur)
     assert row is not None

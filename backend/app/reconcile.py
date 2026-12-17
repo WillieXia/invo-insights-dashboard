@@ -38,6 +38,18 @@ SELECT day, is_pseudo,
            IS NOT DISTINCT FROM (d.calls, d.revenue, d.grain, d.grain_revenue) AS matches
 FROM c FULL JOIN d USING (day, is_pseudo)
 """
+META_CHECK_SQL = """
+SELECT (m.first_call, m.last_call, m.first_real, m.last_real, m.has_pseudo, m.unattributed_any, m.unattributed_real)
+           IS NOT DISTINCT FROM (
+               (SELECT min(started_at) FROM calls), (SELECT max(started_at) FROM calls),
+               (SELECT min(started_at) FROM calls WHERE NOT is_pseudo),
+               (SELECT max(started_at) FROM calls WHERE NOT is_pseudo),
+               EXISTS (SELECT 1 FROM calls WHERE is_pseudo),
+               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL),
+               EXISTS (SELECT 1 FROM calls WHERE campaign_id IS NULL AND NOT is_pseudo)
+           ) AS matches
+FROM (SELECT true AS id) k LEFT JOIN calls_meta m ON m.id
+"""
 
 
 DEFAULT_INTERVAL_SECONDS = 1800.0
@@ -65,6 +77,7 @@ class State:
     duration_ms: float | None = None
     error: str | None = None
     mismatched: frozenset[tuple[date, bool]] = field(default_factory=frozenset)
+    meta_matches: bool | None = None
 
 
 _state = State()
@@ -94,6 +107,7 @@ def run_once() -> State:
                 cur.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
                 cur.execute(RECONCILE_SQL)
                 rows = cur.fetchall()
+                meta_matches = _check_meta(cur)
             finally:
                 with _lock:
                     _active = None
@@ -109,9 +123,24 @@ def run_once() -> State:
         _state.duration_ms = round((time.perf_counter() - started) * 1000, 1)
         _state.error = None
         _state.mismatched = mismatched
+        _state.meta_matches = meta_matches
     if mismatched:
         log.error("calls_daily differs from calls on %d days", len(mismatched))
+    if meta_matches is False:
+        log.error("calls_meta is missing or differs from calls")
     return snapshot()
+
+
+def _check_meta(cur) -> bool | None:
+    try:
+        with cur.connection.transaction():
+            cur.execute(META_CHECK_SQL)
+            return bool(cur.fetchone()["matches"])
+    except psycopg.errors.UndefinedTable:
+        return False
+    except psycopg.Error as error:
+        log.warning("calls_meta check failed: %s", describe(error))
+        return None
 
 
 def is_verified(state: State, now: datetime | None = None) -> bool:
@@ -119,6 +148,11 @@ def is_verified(state: State, now: datetime | None = None) -> bool:
         return False
     now = now or datetime.now(UTC)
     return now - state.checked_at <= timedelta(seconds=3 * interval_seconds())
+
+
+def meta_is_trusted(now: datetime | None = None) -> bool:
+    state = snapshot()
+    return state.meta_matches is True and is_verified(state, now)
 
 
 def range_is_clean(start: datetime, end: datetime, include_pseudo: bool) -> bool:

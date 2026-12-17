@@ -12,7 +12,7 @@ Inbound call insights for a marketing manager: which marketing sources bring in 
 - **Hourly / daily toggle:** next to the filters; hourly is available for ranges up to 31 days and applies to every time chart
 - **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source, office and outcome. The filters are kept in the URL, so a view can be shared
 - **Refresh:** automatic every hour, plus a Refresh button
-- **Pseudo data switch:** adds two years of synthetic history for testing (see Pseudo data). It is off by default
+- **Pseudo data switch:** adds two years of synthetic history for testing (see Pseudo data). It is on by default; turn it off (`?pseudo=0`) to see real calls only
 - **Insights tab:** call length by outcome, answer rate by hour and weekday, source quality, agent comparison, caller follow-up and journeys, and booking value, all following the same filters
 - **Diagnostics tab:** database status, connection pool, retries and failed requests (see Reliability and diagnostics)
 
@@ -70,12 +70,12 @@ The data has campaign budgets, not billed spend, so spend is an estimate: each c
 `psql` must be on `PATH` for the load script. The pool size and timeout come from `DB_POOL_MIN`, `DB_POOL_MAX` and `DB_POOL_TIMEOUT` in `backend/.env`.
 
 ## Pseudo data
-We are working with pseudo data: two years of synthetic calls before the real data starts, marked with `is_pseudo = true`.
+We are working with pseudo data: synthetic calls marked with `is_pseudo = true`, covering two years before the real data starts and every day of the real data, so recent ranges carry stress-test volume too.
 
 Run `scripts/load.ps1 -Pseudo` (real plus pseudo) or `scripts/load.ps1 -PseudoOnly` (pseudo only). `scripts/gen_pseudo.py` writes the rows to the git-ignored `pseudo/`.
 
 What the pseudo data contains:
-- 730 days, 2024-09-01 to 2026-08-31, ending the day before the real data starts
+- 730 days of history before the real data (2024-09-01 to 2026-08-31), then every real-data day through the last real call, alongside the real calls
 - About 10,000 calls a day on average by default (about 7.3M rows), each day between 5% and 300% of that average. Pseudo data is realistic traffic for stress-testing the stack. It is marked `is_pseudo`, and every query that must exclude it filters on that column; the dashboard shows a banner while it is included
 - Weekends much quieter; quarter-end weeks and seasonal peaks busier
 - Real campaign and office ids, plus pseudo-only sources and offices that phase out before the real data
@@ -86,9 +86,9 @@ What the pseudo data contains:
 - Pseudo rows enter `raw.calls` (flagged `is_pseudo`, kept out of the real-data audit and dedupe) and go through the same dedupe as real rows
 - Dated anomalies: outage, paused ads, tracking misconfiguration, pricing change, promo and storm surges, staffing shortage, holidays
 - Same output for the same seed; `-PseudoDailyCalls <n>` sets the daily average (default 10,000, CI uses 300)
-- Pseudo volume is far above the real volume (about 83 calls a day), so charts that span the "Real data starts" line show a step there
+- Pseudo volume is far above the real volume (about 83 calls a day), so from the "Real data starts" line on, real calls are about 1% of each day and pseudo calls carry the volume
 
-Pseudo rows sit in the same tables as real rows, with `is_pseudo = true`. Endpoints leave them out unless `include_pseudo=true`. When the switch is on, the dashboard shows a banner and a "Real data starts" line on the volume chart. A real reload truncates everything, pseudo rows included. Reloading pseudo data deletes and reinserts every pseudo row, so large sets leave dead rows for autovacuum to clear.
+Pseudo rows sit in the same tables as real rows, with `is_pseudo = true`. Endpoints leave them out unless `include_pseudo=true`; the dashboard sends that by default, because pseudo data is how the stack is stress-tested. When the switch is on, the dashboard shows a banner and a "Real data starts" line on the volume chart. A real reload truncates everything, pseudo rows included. Reloading pseudo data deletes and reinserts every pseudo row, so large sets leave dead rows for autovacuum to clear.
 
 ## Reliability and diagnostics
 - **Retry:** if the API can't get a database connection, it waits half a second and tries once more. Each retry is recorded as a warning
@@ -136,7 +136,9 @@ The backend also reconciles the two tables in full: at startup and then every 30
 
 As a second line of defense, each rollup-backed request first checks on its own connection that `calls_daily` exists and ends on the same day as `calls` for real and pseudo rows. If not, that request reads `calls` directly, which is slower but correct, and the Diagnostics tab marks the API degraded.
 
-Checks: `scripts/ci/check_rollup_triggers.sql` (run in CI) inserts, deletes, updates and truncates `calls` as the real roles, compares `calls_daily` with a fresh aggregate of `calls` after each step, then rolls back. `backend/tests/test_rollup.py` compares the rollup and `calls` paths across ranges and filters, and requires every `calls` column to be listed as rolled up or not rolled up, so adding a column forces a decision about the rollup. `calls_daily` needs no grants of its own: the default privileges in `sql/01_schema.sql` give `dashboard_role` read-only access and `pipeline_role` the same rights as every other table, and `backend/tests/test_privileges.py` checks both.
+`calls_meta` is a one-row table with the values the filters need: first and last call, first and last real call, whether pseudo calls exist, whether unattributed calls exist (all and real only), and a version number. The same kind of triggers keep it current in the same transaction as every change to `calls`: inserts widen the stored range from the inserted rows alone, while deletes, updates and truncates recompute it from the `started_at` indexes. Changes to `campaigns` or `locations` bump the version. Writers lock the row first, so concurrent loads cannot leave it stale. It has the same guard, rights and rebuild path as `calls_daily` (`sql/02_rollup.sql` recomputes it). `GET /api/filters` and the default end date of every request read this row instead of scanning `calls`, and the backend keeps the full `/api/filters` response in memory until the version changes, that is, until the next load. The full check compares the row with live values, and the stored values are used only after a recent check matched; otherwise they are read from `calls` directly (index lookups, still fast) and the Diagnostics tab reports a mismatch.
+
+Checks: `scripts/ci/check_rollup_triggers.sql` (run in CI) inserts, deletes, updates and truncates `calls` as the real roles, compares `calls_daily` with a fresh aggregate of `calls` and `calls_meta` with live values after each step, tries direct writes to both, then rolls back. `backend/tests/test_calls_meta.py` checks that filters built from `calls_meta` equal the live ones and that the cache only changes with the version. `backend/tests/test_rollup.py` compares the rollup and `calls` paths across ranges and filters, and requires every `calls` column to be listed as rolled up or not rolled up, so adding a column forces a decision about the rollup. `calls_daily` needs no grants of its own: the default privileges in `sql/01_schema.sql` give `dashboard_role` read-only access and `pipeline_role` the same rights as every other table, and `backend/tests/test_privileges.py` checks both.
 
 Each real load (`sql/02_load.sql`) ends by running `sql/02_load_audit.sql` in its own transaction after the data commits, so an audit failure cannot roll back a load. It rewrites the `load_audit` table with what the load read, dropped and flagged. The Diagnostics tab shows it, so rows that were filtered out are evaluated at ingest rather than re-derived later. The Diagnostics tab also charts connection-pool usage per minute and lists which endpoints held connections.
 
