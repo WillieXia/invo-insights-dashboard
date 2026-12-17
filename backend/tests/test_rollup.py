@@ -266,3 +266,60 @@ def test_rollup_queries_share_one_connection(monkeypatch, client):
     monkeypatch.setattr(queries, "cursor", counting)
     queries.get_summary(_filters(*RANGES[0], {"include_pseudo": True}))
     assert len(checkouts) == 1
+
+
+ROLLED_UP = {
+    "started_at": "day",
+    "campaign_id": "campaign_id",
+    "location_id": "location_id",
+    "outcome": "outcome",
+    "answered": "answered",
+    "agent_id": "agent_id",
+    "is_pseudo": "is_pseudo",
+    "revenue_usd": "revenue",
+}
+NOT_ROLLED_UP = {
+    "call_id",
+    "ended_at",
+    "duration_seconds",
+    "caller_number_hash",
+    "tracking_number",
+    "marketing_channel",
+    "updated_at",
+    "dq_flag",
+}
+TRIGGERS = {"calls_daily_on_insert", "calls_daily_on_delete", "calls_daily_on_update", "calls_daily_on_truncate"}
+
+
+def _columns(table: str) -> set[str]:
+    with cursor() as cur:
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = %s",
+            (table,),
+        )
+        return {r["column_name"] for r in cur.fetchall()}
+
+
+def test_every_calls_column_has_a_rollup_decision(client):
+    undecided = _columns("calls") - ROLLED_UP.keys() - NOT_ROLLED_UP
+    assert not undecided, f"add {sorted(undecided)} to ROLLED_UP or NOT_ROLLED_UP and update calls_daily if rolled up"
+    assert not (ROLLED_UP.keys() & NOT_ROLLED_UP)
+    assert ROLLED_UP.keys() | NOT_ROLLED_UP == _columns("calls")
+
+
+def test_rollup_table_matches_the_rolled_up_columns(client):
+    assert _columns("calls_daily") == set(ROLLED_UP.values()) | {"calls"}
+
+
+def test_calls_changes_are_mirrored_by_triggers(client):
+    with cursor() as cur:
+        cur.execute(
+            "SELECT t.tgname, t.tgenabled, p.prosecdef, p.proconfig FROM pg_trigger t "
+            "JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgrelid = 'public.calls'::regclass AND NOT t.tgisinternal"
+        )
+        rows = {r["tgname"]: r for r in cur.fetchall()}
+    assert TRIGGERS <= rows.keys()
+    for name in TRIGGERS:
+        assert rows[name]["tgenabled"] == "O"
+        assert rows[name]["prosecdef"] is True
+        assert any(c.startswith("search_path=") for c in rows[name]["proconfig"])

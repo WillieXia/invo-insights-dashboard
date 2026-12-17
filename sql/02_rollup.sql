@@ -1,3 +1,4 @@
+LOCK TABLE calls IN SHARE MODE;
 DELETE FROM calls_daily WHERE is_pseudo = :pseudo;
 
 INSERT INTO calls_daily (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, calls, revenue)

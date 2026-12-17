@@ -162,6 +162,8 @@ jobs:
           END
           $$;
           SQL
+      - name: Rollup triggers keep calls_daily equal to calls
+        run: psql -v ON_ERROR_STOP=1 -f scripts/ci/check_rollup_triggers.sql
       - name: Dashboard role is read-only and cannot see raw data
         env:
           PGUSER: dashboard_role
