@@ -1,6 +1,7 @@
 import type { Delta, DeltaKey } from "../period";
 import type { Granularity, KpiSummary, SourceHistoryPoint, SourceOutcomes } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
+import { LoadingIndicator, busyClass } from "./Loading";
 import { SourceBreakdown, rankedSourceIds } from "./SourceBreakdown";
 import { SourceTrend } from "./SourceTrend";
 import type { SourceMetric } from "./SourceTrend";
@@ -18,6 +19,8 @@ interface Props {
   granularity: Granularity;
   open: SourceMetric | null;
   onOpen: (key: SourceMetric | null) => void;
+  busy: boolean;
+  historyBusy: boolean;
 }
 
 interface Step {
@@ -32,14 +35,27 @@ interface Step {
   goal?: boolean;
 }
 
-export function FunnelStrip({ summary, deltas, label, emptyText, sources, history, granularity, open, onOpen }: Props) {
+export function FunnelStrip({
+  summary,
+  deltas,
+  label,
+  emptyText,
+  sources,
+  history,
+  granularity,
+  open,
+  onOpen,
+  busy,
+  historyBusy,
+}: Props) {
   const badge = (key: DeltaKey) => (
     <DeltaBadge delta={deltas ? deltas[key] : undefined} label={label} emptyText={emptyText} />
   );
 
   if (summary === null) {
     return (
-      <section className="funnel" aria-label="Call funnel">
+      <section className={busyClass("funnel", busy)} aria-label="Call funnel">
+        <LoadingIndicator busy={busy} />
         {Array.from({ length: 4 }, (_, i) => (
           <div key={i} className="funnel-step skeleton" />
         ))}
@@ -95,7 +111,11 @@ export function FunnelStrip({ summary, deltas, label, emptyText, sources, histor
 
   return (
     <>
-      <section className="funnel" aria-label="Call funnel: calls received, answered, then booked or qualified">
+      <section
+        className={busyClass("funnel", busy)}
+        aria-label="Call funnel: calls received, answered, then booked or qualified"
+      >
+        <LoadingIndicator busy={busy} />
         {steps.map((s, i) => (
           <div
             key={s.key}
@@ -142,7 +162,12 @@ export function FunnelStrip({ summary, deltas, label, emptyText, sources, histor
         ))}
       </section>
       {current && (
-        <section className="funnel-detail" id="funnel-history" aria-label={`${current.title} by source`}>
+        <section
+          className={busyClass("funnel-detail", busy || historyBusy)}
+          id="funnel-history"
+          aria-label={`${current.title} by source`}
+        >
+          <LoadingIndicator busy={busy || historyBusy} />
           <header className="funnel-detail-head">
             <h2>{current.title} by source</h2>
             <button type="button" className="history-close" onClick={() => onOpen(null)}>

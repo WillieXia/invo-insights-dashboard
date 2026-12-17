@@ -14,6 +14,11 @@ def pseudo(client):
                    count(*) AS all_calls,
                    (min(started_at) FILTER (WHERE is_pseudo))::date AS first_day,
                    max(started_at) FILTER (WHERE is_pseudo) AS last_at,
+                   (max(started_at) FILTER (WHERE is_pseudo))::date AS last_day,
+                   count(DISTINCT started_at::date) FILTER (WHERE NOT is_pseudo) AS real_days,
+                   count(DISTINCT started_at::date) FILTER (
+                       WHERE is_pseudo AND started_at >= (SELECT min(started_at) FROM calls WHERE NOT is_pseudo)
+                   ) AS pseudo_days_in_real_range,
                    min(started_at) FILTER (WHERE NOT is_pseudo) AS real_start,
                    (max(started_at) FILTER (WHERE NOT is_pseudo))::date AS real_last_day
             FROM calls
@@ -34,8 +39,10 @@ def pseudo(client):
     return t
 
 
-def test_pseudo_history_precedes_the_real_data(pseudo):
-    assert pseudo["last_at"] < pseudo["real_start"]
+def test_pseudo_covers_the_history_and_every_real_day(pseudo):
+    assert pseudo["first_day"] < pseudo["real_start"].date()
+    assert pseudo["last_day"] >= pseudo["real_last_day"]
+    assert pseudo["pseudo_days_in_real_range"] >= pseudo["real_days"]
 
 
 def test_pseudo_history_spans_two_years(pseudo):
@@ -113,7 +120,8 @@ def test_filter_options_follow_the_toggle(client, pseudo):
     assert real_only["real_start"] == everything["real_start"]
     assert real_only["min_date"] == real_only["real_start"]
     assert everything["min_date"] < real_only["min_date"]
-    assert real_only["max_date"] == everything["max_date"]
+    assert real_only["max_date"][:10] == everything["max_date"][:10]
+    assert everything["max_date"] >= real_only["max_date"]
     assert not any(s["id"].startswith("pseudo_") for s in real_only["sources"])
     assert any(s["id"] == pseudo["campaign_id"] for s in everything["sources"])
 

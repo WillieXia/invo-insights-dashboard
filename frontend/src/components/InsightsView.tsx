@@ -8,6 +8,7 @@ import { QualifiedPool, ValueDistribution } from "./insights/BookingValue";
 import { CallsToBook, DaysToBook, MissedRecovery, NewVsReturning, VoicemailFollowup } from "./insights/CallerJourneys";
 import { BookingRateByLength, DurationByOutcome } from "./insights/DurationCharts";
 import { SourceQualityMap } from "./insights/SourceQualityMap";
+import { BusyContext } from "./Loading";
 
 interface Props {
   filters: Filters | null;
@@ -47,6 +48,7 @@ export function InsightsView({ filters, refreshTick }: Props) {
   const key = filters ? JSON.stringify(filters) : null;
   const [loaded, setLoaded] = useState<{ key: string; data: Insights } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     if (key === null) return;
@@ -54,20 +56,30 @@ export function InsightsView({ filters, refreshTick }: Props) {
     if (!requested.from || !requested.to) return;
     const controller = new AbortController();
     setError(null);
+    setPending(true);
     api
       .insights(requested, controller.signal)
-      .then((data) => setLoaded({ key, data }))
+      .then((data) => {
+        setLoaded({ key, data });
+        setPending(false);
+      })
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setError(e.message);
+        setPending(false);
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setPending(false);
+    };
   }, [key, refreshTick]);
 
   const data = loaded && loaded.key === key ? loaded.data : null;
+  const busy = pending || (data === null && error === null);
   const hasOutcomeFilter = (filters?.outcomes.length ?? 0) > 0;
 
   return (
+    <BusyContext.Provider value={busy}>
     <div className="insights">
       {error && (
         <p className="error" role="alert">
@@ -111,5 +123,6 @@ export function InsightsView({ filters, refreshTick }: Props) {
         <AgentBoard agents={data?.agents ?? null} />
       </Group>
     </div>
+    </BusyContext.Provider>
   );
 }

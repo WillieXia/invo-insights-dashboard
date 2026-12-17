@@ -5,6 +5,7 @@ import type { KpiSummary, SourceOutcomes } from "../types";
 import { formatRoas } from "../spend";
 import { DeltaBadge } from "./DeltaBadge";
 import { InfoHint } from "./InfoHint";
+import { LoadingIndicator } from "./Loading";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const money2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
@@ -28,6 +29,7 @@ interface Props {
   sources: SourceOutcomes[] | null;
   priorSources: SourceOutcomes[] | null;
   roasValid: boolean;
+  busy: boolean;
   children: ReactNode;
 }
 
@@ -35,10 +37,12 @@ function TopSources({
   sources,
   priorSources,
   roasValid,
+  busy,
 }: {
   sources: SourceOutcomes[];
   priorSources: SourceOutcomes[] | null;
   roasValid: boolean;
+  busy: boolean;
 }) {
   const total = sources.reduce((sum, s) => sum + s.revenue, 0);
   const top = sources.filter((s) => s.revenue > 0).sort((a, b) => b.revenue - a.revenue).slice(0, TOP);
@@ -46,7 +50,7 @@ function TopSources({
   const prior = new Map((priorSources ?? []).map((s) => [s.source_id, s.revenue]));
 
   return (
-    <section className="hero-sources" aria-label="Top sources by booked revenue">
+    <section className={`hero-sources${busy ? " is-dim" : ""}`} aria-label="Top sources by booked revenue">
       <header className="hero-sources-head">
         <span>Top sources by booked revenue</span>
         <span>Share · change</span>
@@ -95,6 +99,7 @@ export function Hero({
   sources,
   priorSources,
   roasValid,
+  busy,
   children,
 }: Props) {
   return (
@@ -103,8 +108,10 @@ export function Hero({
         <div className="hero-bubble hero-bubble-a" />
         <div className="hero-bubble hero-bubble-b" />
       </div>
-      <div className="hero-main">
-        <div className="hero-eyebrow">Booked revenue · {rangeLabel}</div>
+      <div className={`hero-main${busy ? " is-dim" : ""}`}>
+        <div className="hero-eyebrow">
+          Booked revenue · {rangeLabel} <LoadingIndicator busy={busy} inline />
+        </div>
         <div className="hero-value">{summary ? money.format(summary.revenue) : "—"}</div>
         <div className="hero-meta">
           <DeltaBadge delta={change} label={label} emptyText={emptyText} variant="hero" showLabel />
@@ -120,7 +127,7 @@ export function Hero({
         </div>
         <p className="hero-sub">{dates}</p>
       </div>
-      {sources && sources.length > 0 && <TopSources sources={sources} priorSources={priorSources} roasValid={roasValid} />}
+      {sources && sources.length > 0 && <TopSources sources={sources} priorSources={priorSources} roasValid={roasValid} busy={busy} />}
       <div className="hero-controls">{children}</div>
     </section>
   );

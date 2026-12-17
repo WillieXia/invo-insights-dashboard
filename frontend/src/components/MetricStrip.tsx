@@ -5,6 +5,7 @@ import { formatBucket } from "../format";
 import type { Granularity, HistoryPoint } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
 import { InfoHint } from "./InfoHint";
+import { LoadingIndicator, busyClass } from "./Loading";
 
 export interface MetricTile {
   key: string;
@@ -26,6 +27,8 @@ interface Props {
   label: string | null;
   history: HistoryPoint[] | null;
   granularity: Granularity;
+  busy: boolean;
+  historyBusy: boolean;
 }
 
 function History({
@@ -33,12 +36,14 @@ function History({
   tile,
   history,
   granularity,
+  busy,
   onClose,
 }: {
   id: string;
   tile: MetricTile;
   history: HistoryPoint[] | null;
   granularity: Granularity;
+  busy: boolean;
   onClose: () => void;
 }) {
   const points = (history ?? []).map((d) => ({ bucket: d.bucket, value: tile.series(d) }));
@@ -46,7 +51,12 @@ function History({
   const fill = `${id}-${tile.key}-fill`;
 
   return (
-    <section className="card metric-history" id={`${id}-history`} aria-label={`${tile.label} by ${granularity}`}>
+    <section
+      className={busyClass("card metric-history", busy)}
+      id={`${id}-history`}
+      aria-label={`${tile.label} by ${granularity}`}
+    >
+      <LoadingIndicator busy={busy} />
       <header className="card-header">
         <h2>
           {tile.label} <span className="card-hint">{granularity === "hour" ? "by hour" : "by day"} · UTC</span>
@@ -104,13 +114,14 @@ function History({
   );
 }
 
-export function MetricStrip({ id, tiles, label, history, granularity }: Props) {
+export function MetricStrip({ id, tiles, label, history, granularity, busy, historyBusy }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const current = tiles?.find((t) => t.key === open) ?? null;
 
   return (
     <>
-      <div className="kpi-strip">
+      <div className={busyClass("kpi-strip", busy)}>
+        <LoadingIndicator busy={busy} />
         {tiles === null
           ? Array.from({ length: 4 }, (_, i) => <div key={i} className="kpi skeleton" />)
           : tiles.map((t) => (
@@ -144,7 +155,16 @@ export function MetricStrip({ id, tiles, label, history, granularity }: Props) {
               </div>
             ))}
       </div>
-      {current && <History id={id} tile={current} history={history} granularity={granularity} onClose={() => setOpen(null)} />}
+      {current && (
+        <History
+          id={id}
+          tile={current}
+          history={history}
+          granularity={granularity}
+          busy={busy || historyBusy}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </>
   );
 }

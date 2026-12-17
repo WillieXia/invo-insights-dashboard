@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 400" width="1100" height="400" font-family="Arial, Helvetica, sans-serif"><title>Per-widget loading indicators and trend fill animation</title><desc>Each fetch marks its feed pending; widgets fed by a pending or stale feed dim and show a Loading pill; the call trend reveals left to right when new data lands.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><rect width="1100" height="400" fill="#ffffff"/>
+<text x="30" y="40" font-size="22" font-weight="bold" fill="#1f2933">Per-widget loading and trend fill</text>
+<text x="30" y="62" font-size="13" fill="#6b7280">Stale or missing data shows a spinner on the widget that depends on it</text>
+<rect x="30" y="100" width="220" height="80" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="140" y="130" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">Fetch effects</text>
+<text x="140" y="150" font-size="11" fill="#4b5563" text-anchor="middle">sources, prior, volume,</text>
+<text x="140" y="165" font-size="11" fill="#4b5563" text-anchor="middle">history, offices, sourceHistory</text>
+<line x1="250" y1="140" x2="338" y2="140" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="340" y="100" width="220" height="80" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="450" y="130" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">pending[feed]</text>
+<text x="450" y="150" font-size="11" fill="#4b5563" text-anchor="middle">true on start, false on</text>
+<text x="450" y="165" font-size="11" fill="#4b5563" text-anchor="middle">success, error or abort</text>
+<line x1="560" y1="140" x2="648" y2="140" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="650" y="100" width="420" height="80" rx="8" fill="#e6f4f1" stroke="#1f7a6b" stroke-width="1.5"/>
+<text x="860" y="130" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">busy = filters debouncing OR pending OR no data</text>
+<text x="860" y="152" font-size="11" fill="#4b5563" text-anchor="middle">Hero, Funnel, Trend, Spend, Return by source, Offices</text>
+<text x="860" y="167" font-size="11" fill="#4b5563" text-anchor="middle">Insights cards via BusyContext</text>
+<line x1="860" y1="180" x2="860" y2="238" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="650" y="240" width="420" height="80" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="860" y="270" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">Widget dims to 45% + centered Loading pill</text>
+<text x="860" y="292" font-size="11" fill="#4b5563" text-anchor="middle">150 ms delay so fast responses never flash</text>
+<rect x="30" y="240" width="530" height="80" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="295" y="270" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">Call trend fill animation</text>
+<text x="295" y="292" font-size="11" fill="#4b5563" text-anchor="middle">new data bumps a React key; CSS clip-path reveals bars then line, left to right</text>
+<text x="295" y="308" font-size="11" fill="#4b5563" text-anchor="middle">runs even when the main thread is busy; off under prefers-reduced-motion</text>
+<text x="30" y="370" font-size="12" fill="#6b7280">formatBucket reuses cached Intl formatters: switching chart granularity blocks the page about 45% less</text>
+</svg>

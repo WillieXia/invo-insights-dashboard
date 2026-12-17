@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { LoadingIndicator, busyClass, useBusy } from "../Loading";
 
 interface Props {
   title: string;
@@ -13,8 +14,10 @@ interface Props {
 }
 
 export function InsightCard({ title, question, takeaway, loading, empty, emptyText, wide, actions, children }: Props) {
+  const busy = useBusy();
   return (
-    <section className={`card insight-card${wide ? " is-wide" : ""}`} aria-label={title}>
+    <section className={busyClass(`card insight-card${wide ? " is-wide" : ""}`, busy)} aria-label={title}>
+      <LoadingIndicator busy={busy} />
       <header className="card-header insight-head">
         <div>
           <h2>{title}</h2>
