@@ -1,3 +1,12 @@
+export interface AgentStat {
+  agent_id: string;
+  calls: number;
+  booked: number;
+  revenue: number;
+  expected_booked: number;
+  median_duration: number;
+}
+
 export interface CallRow {
   call_id: string;
   started_at: string;
@@ -11,6 +20,18 @@ export interface CallRow {
   revenue: number | null;
   agent_id: string | null;
   is_pseudo: boolean;
+}
+
+export interface CallerSegment {
+  is_returning: boolean;
+  calls: number;
+  booked: number;
+  revenue: number;
+}
+
+export interface CountBucket {
+  key: number;
+  count: number;
 }
 
 export interface DataQuality {
@@ -56,6 +77,23 @@ export interface Diagnostics {
   events: DiagnosticEvent[];
 }
 
+export interface DurationBand {
+  band: number;
+  calls: number;
+  booked: number;
+}
+
+export interface DurationSpread {
+  outcome: "booked" | "qualified_lead" | "not_qualified" | "missed" | "voicemail" | "unknown";
+  calls: number;
+  mean: number;
+  p10: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  p90: number;
+}
+
 export interface EndpointUse {
   path: string;
   purpose: string;
@@ -76,10 +114,24 @@ export interface FilterOptions {
   has_pseudo: boolean;
 }
 
+export interface Followup {
+  total: number;
+  callback_24h: number;
+  callback_7d: number;
+  booked_7d: number;
+}
+
 export interface Health {
   status: "ok" | "unavailable";
   database: "ok" | "unavailable";
   latency_ms: number | null;
+}
+
+export interface HeatCell {
+  weekday: number;
+  hour: number;
+  calls: number;
+  answered: number;
 }
 
 export interface HistoryPoint {
@@ -93,6 +145,21 @@ export interface HistoryPoint {
   paid_booked: number;
   paid_revenue: number;
   spend: number;
+}
+
+export interface Insights {
+  duration: DurationSpread[];
+  duration_bands: DurationBand[];
+  sources: SourceQuality[];
+  heatmap: HeatCell[];
+  missed: Followup;
+  voicemail: Followup;
+  calls_to_book: CountBucket[];
+  days_to_book: CountBucket[];
+  segments: CallerSegment[];
+  value_bins: CountBucket[];
+  value_stats: ValueStats;
+  agents: AgentStat[];
 }
 
 export interface LocationOption {
@@ -179,6 +246,16 @@ export interface SourceOutcomes {
   spend: number;
 }
 
+export interface SourceQuality {
+  source_id: string;
+  source: string;
+  calls: number;
+  answered: number;
+  booked: number;
+  qualified_leads: number;
+  revenue: number;
+}
+
 export interface SourceQualityRate {
   source_id: string;
   source: string;
@@ -197,6 +274,12 @@ export interface Summary {
   revenue_per_call: number;
   start: string;
   end: string;
+}
+
+export interface ValueStats {
+  bookings: number;
+  mean: number;
+  median: number;
 }
 
 export interface VolumePoint {

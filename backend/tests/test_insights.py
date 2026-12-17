@@ -1,0 +1,77 @@
+import pytest
+
+from app.db import cursor, one
+
+
+@pytest.fixture(scope="module")
+def insights(client, truth):
+    return client.get("/api/insights", params=truth["full"]).json()
+
+
+def test_duration_sections_cover_the_expected_calls(client, truth, insights):
+    summary = client.get("/api/summary", params=truth["full"]).json()
+    assert sum(d["calls"] for d in insights["duration"]) == summary["calls"]
+    assert [b["band"] for b in insights["duration_bands"]] == [0, 1, 2, 3, 4, 5]
+    assert sum(b["calls"] for b in insights["duration_bands"]) == summary["answered"]
+    assert sum(b["booked"] for b in insights["duration_bands"]) == summary["booked"]
+    for spread in insights["duration"]:
+        assert spread["p10"] <= spread["p25"] <= spread["p50"] <= spread["p75"] <= spread["p90"]
+
+
+def test_heatmap_and_sources_cover_every_call(client, truth, insights):
+    summary = client.get("/api/summary", params=truth["full"]).json()
+    assert sum(c["calls"] for c in insights["heatmap"]) == summary["calls"]
+    assert sum(c["answered"] for c in insights["heatmap"]) == summary["answered"]
+    assert all(1 <= c["weekday"] <= 7 and 0 <= c["hour"] <= 23 for c in insights["heatmap"])
+    assert sum(s["calls"] for s in insights["sources"]) == summary["calls"]
+    assert sum(s["booked"] for s in insights["sources"]) == summary["booked"]
+
+
+def test_booking_value_sections_agree(client, truth, insights):
+    summary = client.get("/api/summary", params=truth["full"]).json()
+    stats = insights["value_stats"]
+    assert stats["bookings"] == summary["booked"]
+    assert sum(b["count"] for b in insights["value_bins"]) == summary["booked"]
+
+
+def test_caller_journey_charts_count_each_booking_caller_once(insights):
+    callers = sum(b["count"] for b in insights["calls_to_book"])
+    assert callers == sum(b["count"] for b in insights["days_to_book"])
+    assert all(1 <= b["key"] <= 5 for b in insights["calls_to_book"])
+
+
+def test_follow_up_counts_never_exceed_their_origin(insights):
+    for name in ("missed", "voicemail"):
+        f = insights[name]
+        assert f["callback_24h"] <= f["callback_7d"] <= f["total"]
+        assert f["booked_7d"] <= f["callback_7d"]
+
+
+def test_caller_segments_split_answered_calls(client, truth, insights):
+    summary = client.get("/api/summary", params=truth["full"]).json()
+    assert sum(s["calls"] for s in insights["segments"]) == summary["answered"]
+    assert sum(s["booked"] for s in insights["segments"]) == summary["booked"]
+
+
+def test_agents_only_include_answered_calls_with_an_agent(client, truth, insights):
+    with cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM calls WHERE NOT is_pseudo AND answered AND agent_id IS NOT NULL "
+            "AND started_at >= %(start)s::timestamptz AND started_at < %(end)s::timestamptz + interval '1 day'",
+            {"start": truth["full"]["from"], "end": truth["full"]["to"]},
+        )
+        expected = one(cur)["n"]
+    assert sum(a["calls"] for a in insights["agents"]) == expected
+    assert all(a["expected_booked"] > 0 for a in insights["agents"])
+
+
+def test_outcome_filter_limits_the_origin_calls(client, truth):
+    booked = client.get("/api/insights", params={**truth["full"], "outcome": "booked"}).json()
+    summary = client.get("/api/summary", params={**truth["full"], "outcome": "booked"}).json()
+    assert sum(s["calls"] for s in booked["sources"]) == summary["calls"]
+    assert booked["missed"]["total"] == 0
+    assert booked["voicemail"]["total"] == 0
+
+
+def test_hourly_style_bad_input_is_rejected(client):
+    assert client.get("/api/insights", params={"from": "nope"}).status_code == 400

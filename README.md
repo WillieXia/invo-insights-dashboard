@@ -13,6 +13,7 @@ Inbound call insights for a marketing manager: which marketing sources bring in 
 - **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source, office and outcome. The filters are kept in the URL, so a view can be shared
 - **Refresh:** automatic every hour, plus a Refresh button
 - **Pseudo data switch:** adds two years of synthetic history for testing (see Pseudo data). It is off by default
+- **Insights tab:** call length by outcome, answer rate by hour and weekday, source quality, agent comparison, caller follow-up and journeys, and booking value, all following the same filters
 - **Diagnostics tab:** database status, connection pool, retries and failed requests (see Reliability and diagnostics)
 
 All times are UTC. "Now" is the latest call in the data, not the wall clock, so presets count back from the newest call.
@@ -50,6 +51,7 @@ If any step fails, the whole load rolls back and the previous data stays. `data/
 | `GET /api/volume?granularity=day\|hour` | calls, answered and each outcome's count per bucket; hourly is limited to 31 days |
 | `GET /api/history?granularity=day\|hour` | per-bucket calls, outcomes, revenue, paid calls, paid bookings, paid revenue and estimated spend |
 | `GET /api/source-history?granularity=day\|hour` | per-bucket calls, answered, booked and qualified leads for each source |
+| `GET /api/insights` | every Insights-tab chart in one response: duration spread and bands, source quality, answer rate by local hour and weekday, missed-call and voicemail follow-up, caller journeys, new vs returning callers, booking value and agents |
 | `GET /api/data-quality` | the audit written at load time (rows read, duplicates dropped, flagged rows) plus flagged rows by source |
 | `GET /api/offices` | per-office calls, answered, booked, qualified, missed, revenue, allocated spend and agents |
 | `GET /api/calls?limit=&before=&before_id=` | recent calls, newest first; page with the last row's `started_at` and `call_id` |
@@ -124,3 +126,7 @@ CodeQL and Dependabot run alongside. `.github/workflows/pr-risk.yml` adds a Clau
 ## Load audit
 
 Each real load (`sql/02_load.sql`) ends by running `sql/02_load_audit.sql` in its own transaction after the data commits, so an audit failure cannot roll back a load. It rewrites the `load_audit` table with what the load read, dropped and flagged. The Diagnostics tab shows it, so rows that were filtered out are evaluated at ingest rather than re-derived later. The Diagnostics tab also charts connection-pool usage per minute and lists which endpoints held connections.
+
+## Insights tab
+
+The Insights tab follows the same filters as the Overview. Hour and weekday use each office's local time; caller-based charts link calls by `caller_number_hash` across the whole history, while the filters choose which calls start each journey. Follow-up windows are 24 hours and 7 days.

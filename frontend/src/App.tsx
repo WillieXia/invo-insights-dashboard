@@ -5,6 +5,7 @@ import { DiagnosticsView } from "./components/DiagnosticsView";
 import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
 import { FunnelStrip } from "./components/FunnelStrip";
 import type { SourceMetric } from "./components/SourceTrend";
+import { InsightsView } from "./components/InsightsView";
 import { Hero } from "./components/Hero";
 import { OfficeTable } from "./components/OfficeTable";
 import { ReturnBySource } from "./components/ReturnBySource";
@@ -40,10 +41,11 @@ interface Snapshot {
 }
 const HOURLY_MAX_DAYS = 31;
 
-type Tab = "dashboard" | "diagnostics";
+type Tab = "dashboard" | "insights" | "diagnostics";
 
 function readTab(): Tab {
-  return new URLSearchParams(window.location.search).get("tab") === "diagnostics" ? "diagnostics" : "dashboard";
+  const tab = new URLSearchParams(window.location.search).get("tab");
+  return tab === "diagnostics" || tab === "insights" ? tab : "dashboard";
 }
 
 function spanDays(from: string, to: string): number {
@@ -88,7 +90,7 @@ function writeFilters(f: Filters, granularity: Granularity, tab: Tab) {
   f.outcomes.forEach((o) => p.append("outcome", o));
   if (f.pseudo) p.set("pseudo", "1");
   p.set("view", granularity);
-  if (tab === "diagnostics") p.set("tab", "diagnostics");
+  if (tab !== "dashboard") p.set("tab", tab);
   window.history.replaceState(null, "", `?${p.toString()}`);
 }
 
@@ -313,6 +315,9 @@ export default function App() {
             <button type="button" aria-pressed={tab === "dashboard"} onClick={() => showTab("dashboard")}>
               Overview
             </button>
+            <button type="button" aria-pressed={tab === "insights"} onClick={() => showTab("insights")}>
+              Insights
+            </button>
             <button type="button" aria-pressed={tab === "diagnostics"} onClick={() => showTab("diagnostics")}>
               Diagnostics
             </button>
@@ -327,7 +332,7 @@ export default function App() {
             </div>
           )}
           <div className="topnav-status">
-            {tab === "dashboard" ? (
+            {tab !== "diagnostics" ? (
               <>
                 {hint && (
                   <button
@@ -372,6 +377,33 @@ export default function App() {
       {tab === "diagnostics" ? (
         <main className="app" id="top">
           <DiagnosticsView state={diagnostics.state} />
+        </main>
+      ) : tab === "insights" ? (
+        <main className="app" id="top">
+          {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
+          {loaded && effective && (
+            <section className="hero hero-compact" aria-label="Insights filters">
+              <div className="hero-bg" aria-hidden="true">
+                <div className="hero-bubble hero-bubble-a" />
+                <div className="hero-bubble hero-bubble-b" />
+              </div>
+              <div className="hero-main">
+                <div className="hero-eyebrow">Insights · {RANGE_LABELS[filters.range]}</div>
+                <p className="hero-sub">
+                  {formatDay(effective.from)} to {formatDay(effective.to)} · Patterns behind the numbers, from real calls
+                </p>
+              </div>
+              <div className="hero-controls">
+                <FilterBar options={loaded} filters={filters} onChange={setFilters} />
+              </div>
+            </section>
+          )}
+          {loaded?.has_pseudo && filters.pseudo && (
+            <p className="pseudo-banner" role="status">
+              Pseudo data is included, so these charts mix synthetic and real calls.
+            </p>
+          )}
+          <InsightsView filters={requested} refreshTick={refreshTick} />
         </main>
       ) : (
         <main className="app" id="top">
