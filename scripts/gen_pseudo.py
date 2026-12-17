@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SEED = 11
 PSEUDO_DAYS = 730
 DAILY_MEAN = 10_000
+LOW_FACTOR = 0.05
+HIGH_FACTOR = 3.0
 GROWTH_START = 0.6
 DAY_NOISE_SIGMA = 0.12
 ANSWER_NOISE_SIGMA = 0.05
@@ -417,8 +419,8 @@ def pick_duration(rng: random.Random, profile: Profile, bucket: str) -> int:
     return max(1, round(rng.choice(pool) * rng.uniform(0.9, 1.1)))
 
 
-def bounds(mean: int) -> tuple[float, float]:
-    return round(mean * 0.1), round(mean * 1.5)
+def bounds(mean: int) -> tuple[int, int]:
+    return max(1, round(mean * LOW_FACTOR)), max(2, round(mean * HIGH_FACTOR))
 
 
 def quarter_boost(day: date) -> float:
@@ -484,7 +486,7 @@ def solve_scale(exposures: list[Exposure], mean: int) -> float:
 
 def day_total(rng: random.Random, expected: float, mean: int) -> int:
     low, high = bounds(mean)
-    margin = 3 * math.sqrt(high)
+    margin = min(3 * math.sqrt(high), (high - low) / 4)
     center = min(max(expected, low + margin), high - margin)
     return min(high, max(low, round(rng.gauss(center, math.sqrt(center)))))
 
@@ -747,13 +749,20 @@ class Stats:
             print(f"  anomaly {a.start} to {a.end}: {a.name}")
 
 
+def positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate pseudo calls that precede the real data")
     parser.add_argument("--data", type=Path, default=ROOT / "data")
     parser.add_argument("--out", type=Path, default=ROOT / "pseudo")
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--days", type=int, default=PSEUDO_DAYS)
-    parser.add_argument("--daily-mean", type=int, default=DAILY_MEAN)
+    parser.add_argument("--daily-mean", type=positive_int, default=DAILY_MEAN)
     args = parser.parse_args()
 
     profile = build_profile(

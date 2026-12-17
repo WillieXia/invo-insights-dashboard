@@ -1,3 +1,4 @@
+import argparse
 import dataclasses
 import random
 import statistics
@@ -114,7 +115,27 @@ class DailyVolume(unittest.TestCase):
         mid_quarter = [
             len(rows) for day, rows in BY_DAY if day.month in gen_pseudo.QUARTER_END_MONTHS and 10 <= day.day < 20
         ]
-        self.assertGreater(statistics.mean(quarter_end), statistics.mean(mid_quarter) * 1.02)
+        self.assertGreater(statistics.mean(quarter_end), statistics.mean(mid_quarter) * 1.05)
+
+    def test_the_bounds_do_not_flatten_the_shape(self):
+        low, high = gen_pseudo.bounds(DAILY)
+        counts = [len(rows) for _, rows in BY_DAY]
+        near_cap = sum(1 for n in counts if n >= high * 0.95)
+        self.assertLess(near_cap / len(counts), 0.01)
+
+    def test_small_daily_means_still_hit_the_target(self):
+        for mean in (5, 20, 60):
+            low, high = gen_pseudo.bounds(mean)
+            self.assertLess(low, high)
+            rng = random.Random(1)
+            totals = [gen_pseudo.day_total(rng, mean, mean) for _ in range(2000)]
+            self.assertTrue(all(low <= n <= high for n in totals))
+            self.assertLess(abs(statistics.mean(totals) - mean) / mean, 0.1)
+
+    def test_daily_mean_must_be_positive(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            gen_pseudo.positive_int("0")
+        self.assertEqual(gen_pseudo.positive_int("5"), 5)
 
     def test_peak_days_exceed_the_mean(self):
         counts = [len(rows) for _, rows in BY_DAY]
