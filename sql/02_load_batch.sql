@@ -28,7 +28,7 @@ CREATE TEMP TABLE batch (
     updated_at text
 ) ON COMMIT DROP;
 
-\copy batch FROM pstdin WITH (FORMAT csv, HEADER match)
+\copy batch FROM 'data/.batch/current.csv' WITH (FORMAT csv, HEADER match)
 
 INSERT INTO raw.load_batches (source_file, rows) SELECT :'batch_file', count(*) FROM batch;
 

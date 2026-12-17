@@ -54,11 +54,14 @@ if (($Pseudo -or $PseudoOnly) -and -not $Incoming) {
     if ($LASTEXITCODE -ne 0) { throw "pseudo load failed" }
 }
 $batches = @(Get-ChildItem -Path (Join-Path $root "data/incoming") -Filter *.csv -File -ErrorAction SilentlyContinue | Sort-Object Name)
+$staging = Join-Path $root "data/.batch"
 foreach ($batch in $batches) {
+    New-Item -ItemType Directory -Force $staging | Out-Null
+    Copy-Item $batch.FullName (Join-Path $staging "current.csv") -Force
     $env:BATCH_FILE = $batch.Name
-    $run = Start-Process -FilePath psql -ArgumentList "-v", "ON_ERROR_STOP=1", "-q", "-f", "sql/02_load_batch.sql" `
-        -RedirectStandardInput $batch.FullName -WorkingDirectory $root -NoNewWindow -Wait -PassThru
-    if ($run.ExitCode -ne 0) { throw "batch load failed for $($batch.Name)" }
+    psql -v ON_ERROR_STOP=1 -q -f sql/02_load_batch.sql
+    if ($LASTEXITCODE -ne 0) { throw "batch load failed for $($batch.Name)" }
 }
+Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item Env:BATCH_FILE -ErrorAction SilentlyContinue
 psql -c "SELECT (SELECT count(*) FROM raw.calls WHERE NOT is_pseudo) AS raw_calls, (SELECT count(*) FROM calls WHERE NOT is_pseudo) AS calls, (SELECT count(*) FROM calls WHERE is_pseudo) AS pseudo_calls, (SELECT count(*) FROM campaigns) AS campaigns, (SELECT count(*) FROM locations) AS locations"
