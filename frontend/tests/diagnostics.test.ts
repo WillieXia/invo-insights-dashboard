@@ -17,6 +17,8 @@ const diag = (overrides: Record<string, unknown> = {}) => ({
   started_at: "2026-12-16T08:00:00Z",
   database: { ok: true, latency_ms: 3.2, error: null as string | null },
   pool: { max_size: 10, size: 2, available: 1, waiting: 0, timeout_seconds: 5 },
+  pool_history: [] as unknown[],
+  pool_endpoints: [] as unknown[],
   counters: {
     requests: 10,
     failed_requests: 0,

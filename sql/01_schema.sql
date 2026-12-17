@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS calls (
     is_pseudo boolean NOT NULL DEFAULT false
 );
 
+CREATE TABLE IF NOT EXISTS load_audit (
+    check_name text PRIMARY KEY,
+    position integer NOT NULL,
+    label text NOT NULL,
+    severity text NOT NULL CHECK (severity IN ('info', 'warning', 'error')),
+    rows integer NOT NULL,
+    total integer NOT NULL,
+    detail text NOT NULL,
+    loaded_at timestamptz NOT NULL DEFAULT now()
+);
+
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;

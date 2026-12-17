@@ -13,6 +13,7 @@ from .db import close_pool, open_pool
 from .filters import HOURLY_MAX_WINDOW, Filters, get_filters
 from .schemas import (
     CallRow,
+    DataQuality,
     Diagnostics,
     FilterOptions,
     Health,
@@ -113,12 +114,15 @@ def diagnostics_report() -> dict:
         "db_unavailable",
         "server_error",
     ]
+    history, endpoints = diagnostics.usage_snapshot()
     return {
         "status": status,
         "checked_at": now,
         "started_at": diagnostics.started_at,
         "database": {"ok": check.ok, "latency_ms": check.latency_ms, "error": check.error},
         "pool": db.pool_state(),
+        "pool_history": history,
+        "pool_endpoints": endpoints,
         "counters": {name: counters.get(name, 0) for name in names},
         "events": events,
     }
@@ -157,6 +161,11 @@ def source_history(
     if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
         raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
     return queries.get_source_history(f, granularity)
+
+
+@app.get("/api/data-quality", response_model=DataQuality)
+def data_quality() -> dict:
+    return queries.get_data_quality()
 
 
 @app.get("/api/offices", response_model=list[OfficeMetrics])

@@ -45,12 +45,30 @@ class DiagnosticEvent(BaseModel):
     message: str
 
 
+class PoolMinute(BaseModel):
+    at: datetime
+    peak_in_use: int
+    peak_waiting: int
+    connections: int
+
+
+class EndpointUse(BaseModel):
+    path: str
+    purpose: str
+    connections: int
+    avg_hold_ms: float
+    max_hold_ms: float
+    last_at: datetime
+
+
 class Diagnostics(BaseModel):
     status: Literal["ok", "degraded", "down"]
     checked_at: datetime
     started_at: datetime
     database: DatabaseCheck
     pool: PoolState
+    pool_history: list[PoolMinute]
+    pool_endpoints: list[EndpointUse]
     counters: DiagnosticCounters
     events: list[DiagnosticEvent]
 
@@ -171,3 +189,31 @@ class CallRow(BaseModel):
     revenue: float | None
     agent_id: str | None
     is_pseudo: bool
+
+
+class QualityCheck(BaseModel):
+    check_name: str
+    label: str
+    severity: Literal["info", "warning", "error"]
+    rows: int
+    total: int
+    detail: str
+    loaded_at: datetime
+
+
+class SourceQualityRate(BaseModel):
+    source_id: str
+    source: str
+    calls: int
+    flagged: int
+
+
+class QualityFlag(BaseModel):
+    flag: str
+    rows: int
+
+
+class DataQuality(BaseModel):
+    checks: list[QualityCheck]
+    by_source: list[SourceQualityRate]
+    flags: list[QualityFlag]

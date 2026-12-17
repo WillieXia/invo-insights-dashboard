@@ -1,4 +1,5 @@
 import type {
+  DataQuality,
   CallRow,
   HistoryPoint,
   FilterOptions,
@@ -77,6 +78,7 @@ export const api = {
     getJson<HistoryPoint[]>(`/api/history?${toParams(f, { granularity })}`, signal),
   sourceHistory: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<SourceHistoryPoint[]>(`/api/source-history?${toParams(f, { granularity })}`, signal),
+  dataQuality: (signal?: AbortSignal) => getJson<DataQuality>("/api/data-quality", signal),
   offices: (f: Filters, signal?: AbortSignal) => getJson<OfficeMetrics[]>(`/api/offices?${toParams(f)}`, signal),
   volume: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<VolumePoint[]>(`/api/volume?${toParams(f, { granularity })}`, signal),

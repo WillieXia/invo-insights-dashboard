@@ -36,4 +36,6 @@ SELECT DISTINCT ON (call_id)
 FROM raw.calls
 ORDER BY call_id, updated_at::timestamptz DESC, row_id DESC;
 
+\i sql/02_load_audit.sql
+
 COMMIT;

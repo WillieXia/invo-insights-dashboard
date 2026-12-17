@@ -126,3 +126,15 @@ def test_health_and_diagnostics_polls_are_not_counted(client):
     client.get("/api/diagnostics")
     client.get("/api/filters")
     assert report(client)["counters"]["requests"] == 1
+
+
+def test_pool_usage_is_tracked_per_minute_and_per_endpoint(client):
+    client.get("/api/summary")
+    client.get("/api/summary")
+    body = client.get("/api/diagnostics").json()
+    assert body["pool_history"]
+    assert all(m["peak_in_use"] >= 1 for m in body["pool_history"])
+    summary = next(e for e in body["pool_endpoints"] if e["path"] == "/api/summary")
+    assert summary["connections"] >= 2
+    assert summary["purpose"]
+    assert summary["max_hold_ms"] >= summary["avg_hold_ms"] >= 0
