@@ -1,10 +1,10 @@
 from contextlib import nullcontext
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import psycopg
 import pytest
 
-from app import queries
+from app import queries, reconcile
 from app.db import cursor, one
 from app.filters import Filters
 
@@ -70,7 +70,7 @@ def _both(monkeypatch, fn, *args):
     used = _spy(monkeypatch)
     fast = fn(*args)
     assert used and all(used)
-    monkeypatch.setattr(queries, "_use_rollup", lambda cur, wanted: False)
+    monkeypatch.setattr(queries, "_use_rollup", lambda cur, f, wanted: False)
     used.clear()
     slow = fn(*args)
     assert used and not any(used)
@@ -341,3 +341,68 @@ def test_direct_rollup_writes_are_guarded(client):
     assert not row["tgtype"] & per_row
     assert row["tgtype"] & before
     assert row["tgtype"] & insert_delete_update_truncate == insert_delete_update_truncate
+
+
+def _state(**changes) -> reconcile.State:
+    return reconcile.State(**{"checked_at": datetime.now(UTC), "days_checked": 790, **changes})
+
+
+def test_reconciliation_finds_no_drift_in_the_loaded_data(client):
+    state = reconcile.run_once()
+    assert state.error is None
+    assert state.days_checked > 0
+    assert state.mismatched == frozenset()
+
+
+@pytest.mark.parametrize(
+    "bad,include_pseudo,clean",
+    [
+        ((date(2026, 8, 30), True), True, False),
+        ((date(2026, 8, 30), True), False, True),
+        ((date(2026, 9, 1), False), False, False),
+        ((date(2026, 9, 2), False), True, True),
+        ((date(2026, 8, 29), True), True, True),
+    ],
+)
+def test_range_is_clean_only_without_mismatches_inside(monkeypatch, bad, include_pseudo, clean):
+    monkeypatch.setattr(reconcile, "snapshot", lambda: _state(mismatched=frozenset({bad})))
+    start = datetime(2026, 8, 30, tzinfo=UTC)
+    end = datetime(2026, 9, 2, tzinfo=UTC)
+    assert reconcile.range_is_clean(start, end, include_pseudo) is clean
+
+
+def test_stale_or_missing_reconciliation_is_not_trusted(monkeypatch):
+    start = datetime(2026, 8, 30, tzinfo=UTC)
+    end = datetime(2026, 9, 2, tzinfo=UTC)
+    monkeypatch.setattr(reconcile, "snapshot", lambda: reconcile.State())
+    assert not reconcile.range_is_clean(start, end, True)
+    old = datetime.now(UTC) - timedelta(seconds=4 * reconcile.interval_seconds())
+    monkeypatch.setattr(reconcile, "snapshot", lambda: _state(checked_at=old))
+    assert not reconcile.range_is_clean(start, end, True)
+
+
+@pytest.mark.parametrize("inside,expected", [(True, False), (False, True)])
+def test_mismatched_days_switch_only_their_ranges_to_calls(monkeypatch, client, inside, expected):
+    f = _filters(*RANGES[0], {"include_pseudo": True})
+    bad = date(2026, 8, 31) if inside else date(2026, 7, 1)
+    monkeypatch.setattr(reconcile, "snapshot", lambda: _state(mismatched=frozenset({(bad, True)})))
+    used = _spy(monkeypatch)
+    queries.get_summary(f)
+    assert used == [expected]
+
+
+def test_diagnostics_report_mismatched_days(monkeypatch, client):
+    bad = frozenset({(date(2026, 8, 31), True), (date(2026, 8, 30), False)})
+    monkeypatch.setattr(reconcile, "snapshot", lambda: _state(mismatched=bad))
+    status = queries.get_rollup_status()
+    assert status["ok"] is False
+    assert status["mismatched_days"] == [date(2026, 8, 30), date(2026, 8, 31)]
+    assert "2 days" in status["message"]
+
+
+def test_diagnostics_report_a_missing_reconciliation(monkeypatch, client):
+    monkeypatch.setattr(reconcile, "snapshot", lambda: reconcile.State(error="timeout"))
+    status = queries.get_rollup_status()
+    assert status["ok"] is False
+    assert "No recent full check" in status["message"]
+    assert "timeout" in status["message"]

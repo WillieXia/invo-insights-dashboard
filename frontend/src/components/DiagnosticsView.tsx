@@ -61,6 +61,14 @@ function DatabaseCard({ data }: { data: Diagnostics }) {
           <dt>Daily rollup</dt>
           <dd className={data.rollup.ok ? undefined : "diag-error-text"}>{data.rollup.message}</dd>
         </div>
+        <div className="diag-facts-wide">
+          <dt>Full rollup check</dt>
+          <dd className={data.rollup.mismatched_days.length > 0 ? "diag-error-text" : undefined}>
+            {data.rollup.reconciled_at === null
+              ? "Not run yet"
+              : `${formatUtc(data.rollup.reconciled_at)}: ${number.format(data.rollup.days_checked)} days compared, ${number.format(data.rollup.mismatched_days.length)} mismatched`}
+          </dd>
+        </div>
       </dl>
     </section>
   );

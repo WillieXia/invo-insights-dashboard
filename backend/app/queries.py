@@ -5,6 +5,7 @@ import psycopg
 from psycopg import sql
 from psycopg.errors import UndefinedTable
 
+from . import reconcile
 from .db import cursor, describe, one
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, UNATTRIBUTED_ID, Filters
 
@@ -58,8 +59,8 @@ def _rollup_window(f: Filters) -> dict:
     return {"rs": first.date(), "re": last.date(), "lo_end": first, "hi_start": last}
 
 
-def _use_rollup(cur, wanted: bool) -> bool:
-    return wanted and _check_rollup(cur)["ok"]
+def _use_rollup(cur, f: Filters, wanted: bool) -> bool:
+    return wanted and reconcile.range_is_clean(f.start, f.end, f.include_pseudo) and _check_rollup(cur)["ok"]
 
 
 def _scope(f: Filters, rollup: bool) -> tuple[sql.Composable, sql.Composable, dict]:
@@ -227,17 +228,46 @@ def _check_rollup(cur) -> dict:
     return {"ok": True, "message": f"Daily rollup is current through {max(days)}."}
 
 
+def _reconciliation(state: reconcile.State) -> dict:
+    return {
+        "reconciled_at": state.checked_at,
+        "days_checked": state.days_checked,
+        "mismatched_days": sorted({day for day, _ in state.mismatched}),
+        "reconcile_error": state.error,
+    }
+
+
 def get_rollup_status() -> dict:
     try:
         with cursor() as cur:
-            return _check_rollup(cur)
+            status = _check_rollup(cur)
     except psycopg.Error as error:
-        return {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
+        status = {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
+    state = reconcile.snapshot()
+    extra = _reconciliation(state)
+    if state.mismatched:
+        days = extra["mismatched_days"]
+        shown = ", ".join(str(d) for d in days[:5]) + (f" and {len(days) - 5} more" if len(days) > 5 else "")
+        return {
+            **extra,
+            "ok": False,
+            "message": f"Full check found calls_daily differs from calls on {len(days)} days ({shown}). "
+            f"Ranges touching them read calls directly until fixed. {ROLLUP_FIX}",
+        }
+    if not reconcile.is_verified(state):
+        reason = f" Last attempt failed: {state.error}" if state.error else ""
+        return {
+            **extra,
+            "ok": False,
+            "message": "No recent full check of calls_daily against calls; totals are read from calls directly "
+            f"until one succeeds.{reason}",
+        }
+    return {**extra, **status}
 
 
 def get_summary(f: Filters) -> dict:
     with cursor() as cur:
-        rollup = _use_rollup(cur, True)
+        rollup = _use_rollup(cur, f, True)
         where, base, params = _scope(f, rollup)
         query = sql.SQL(
             """
@@ -267,7 +297,7 @@ def get_summary(f: Filters) -> dict:
 
 def get_outcomes_by_source(f: Filters) -> list[dict]:
     with cursor() as cur:
-        rollup = _use_rollup(cur, True)
+        rollup = _use_rollup(cur, f, True)
         where, base, params = _scope(f, rollup)
         ctes, spend_params = _spend_ctes(f, rollup)
         query = sql.SQL(
@@ -314,7 +344,7 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
 
 def get_offices(f: Filters) -> list[dict]:
     with cursor() as cur:
-        rollup = _use_rollup(cur, True)
+        rollup = _use_rollup(cur, f, True)
         where, base, params = _scope(f, rollup)
         ctes, spend_params = _spend_ctes(f, rollup)
         query = sql.SQL(
@@ -367,7 +397,7 @@ def get_offices(f: Filters) -> list[dict]:
 
 def get_volume(f: Filters, granularity: str) -> list[dict]:
     with cursor() as cur:
-        rollup = _use_rollup(cur, granularity == "day")
+        rollup = _use_rollup(cur, f, granularity == "day")
         where, base, params = _scope(f, rollup)
         step = "1 hour" if granularity == "hour" else "1 day"
         params.update({"gran": granularity, "step": step})
@@ -412,7 +442,7 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
 
 def get_history(f: Filters, granularity: str) -> list[dict]:
     with cursor() as cur:
-        rollup = _use_rollup(cur, granularity == "day")
+        rollup = _use_rollup(cur, f, granularity == "day")
         where, base, params = _scope(f, rollup)
         step = "1 hour" if granularity == "hour" else "1 day"
         params.update({"gran": granularity, "step": step})
@@ -473,7 +503,7 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
 
 def get_source_history(f: Filters, granularity: str) -> list[dict]:
     with cursor() as cur:
-        rollup = _use_rollup(cur, granularity == "day")
+        rollup = _use_rollup(cur, f, granularity == "day")
         where, base, params = _scope(f, rollup)
         step = "1 hour" if granularity == "hour" else "1 day"
         params.update({"gran": granularity, "step": step})

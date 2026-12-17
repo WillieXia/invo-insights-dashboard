@@ -218,6 +218,10 @@ export interface QualityFlag {
 export interface RollupStatus {
   ok: boolean;
   message: string;
+  reconciled_at: string | null;
+  days_checked: number;
+  mismatched_days: string[];
+  reconcile_error: string | null;
 }
 
 export interface SourceHistoryPoint {

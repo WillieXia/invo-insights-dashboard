@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -64,6 +64,10 @@ class EndpointUse(BaseModel):
 class RollupStatus(BaseModel):
     ok: bool
     message: str
+    reconciled_at: datetime | None
+    days_checked: int
+    mismatched_days: list[date]
+    reconcile_error: str | None
 
 
 class Diagnostics(BaseModel):
