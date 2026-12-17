@@ -37,3 +37,9 @@ FROM raw.calls
 ORDER BY call_id, updated_at::timestamptz DESC, row_id DESC;
 
 COMMIT;
+
+\set ON_ERROR_STOP off
+BEGIN;
+\ir 02_load_audit.sql
+COMMIT;
+\set ON_ERROR_STOP on

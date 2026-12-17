@@ -94,7 +94,17 @@ def _connect(stack: ExitStack) -> Connection[DictRow]:
 def cursor() -> Iterator[Cursor[DictRow]]:
     with ExitStack() as stack:
         conn = _connect(stack)
-        yield stack.enter_context(conn.cursor())
+        started = time.perf_counter()
+        state = pool_state()
+        try:
+            yield stack.enter_context(conn.cursor())
+        finally:
+            diagnostics.record_usage(
+                diagnostics.current_path.get(),
+                (time.perf_counter() - started) * 1000,
+                max(state["size"] - state["available"], 1),
+                state["waiting"],
+            )
 
 
 def probe() -> Probe:

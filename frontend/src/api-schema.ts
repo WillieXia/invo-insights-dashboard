@@ -13,6 +13,12 @@ export interface CallRow {
   is_pseudo: boolean;
 }
 
+export interface DataQuality {
+  checks: QualityCheck[];
+  by_source: SourceQualityRate[];
+  flags: QualityFlag[];
+}
+
 export interface DatabaseCheck {
   ok: boolean;
   latency_ms: number | null;
@@ -44,8 +50,19 @@ export interface Diagnostics {
   started_at: string;
   database: DatabaseCheck;
   pool: PoolState;
+  pool_history: PoolMinute[];
+  pool_endpoints: EndpointUse[];
   counters: DiagnosticCounters;
   events: DiagnosticEvent[];
+}
+
+export interface EndpointUse {
+  path: string;
+  purpose: string;
+  connections: number;
+  avg_hold_ms: number;
+  max_hold_ms: number;
+  last_at: string;
 }
 
 export interface FilterOptions {
@@ -100,12 +117,34 @@ export interface OfficeMetrics {
   agents: number;
 }
 
+export interface PoolMinute {
+  at: string;
+  peak_in_use: number;
+  peak_waiting: number;
+  connections: number;
+}
+
 export interface PoolState {
   max_size: number;
   size: number;
   available: number;
   waiting: number;
   timeout_seconds: number;
+}
+
+export interface QualityCheck {
+  check_name: string;
+  label: string;
+  severity: "info" | "warning" | "error";
+  rows: number;
+  total: number;
+  detail: string;
+  loaded_at: string;
+}
+
+export interface QualityFlag {
+  flag: string;
+  rows: number;
 }
 
 export interface SourceHistoryPoint {
@@ -138,6 +177,13 @@ export interface SourceOutcomes {
   unknown: number;
   revenue: number;
   spend: number;
+}
+
+export interface SourceQualityRate {
+  source_id: string;
+  source: string;
+  calls: number;
+  flagged: number;
 }
 
 export interface Summary {

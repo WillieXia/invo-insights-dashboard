@@ -435,3 +435,33 @@ def get_recent_calls(f: Filters, limit: int, before: datetime | None, before_id:
     with cursor() as cur:
         cur.execute(query, params)
         return cur.fetchall()
+
+
+def _rows(cur, query, params: dict) -> list[dict]:
+    cur.execute(query, params)
+    return cur.fetchall()
+
+
+def get_data_quality() -> dict:
+    with cursor() as cur:
+        checks = _rows(
+            cur,
+            "SELECT check_name, label, severity, rows, total, detail, loaded_at FROM load_audit ORDER BY position",
+            {},
+        )
+        by_source = _rows(
+            cur,
+            sql.SQL(
+                "SELECT {source_id} AS source_id, {source} AS source, count(*) AS calls, "
+                "count(*) FILTER (WHERE c.dq_flag IS NOT NULL) AS flagged "
+                "{base} WHERE NOT c.is_pseudo GROUP BY 1, 2 ORDER BY 4 DESC, 3 DESC"
+            ).format(source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, base=BASE),
+            {},
+        )
+        flags = _rows(
+            cur,
+            "SELECT dq_flag AS flag, count(*) AS rows FROM calls WHERE NOT is_pseudo AND dq_flag IS NOT NULL "
+            "GROUP BY 1 ORDER BY 2 DESC",
+            {},
+        )
+    return {"checks": checks, "by_source": by_source, "flags": flags}

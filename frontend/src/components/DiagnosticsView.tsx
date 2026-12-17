@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from "react";
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { KIND_LABELS, SEVERITY_LABELS, formatMs, formatUtc, lastKnown, statusText } from "../diagnostics";
 import type { Diagnostics } from "../api-schema";
 import type { DiagState } from "../diagnostics";
 import { requestLog } from "../requestLog";
+import { DataQualityCard } from "./DataQualityCard";
 
 const number = new Intl.NumberFormat("en-US");
+const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 
 const COUNTERS: { key: keyof Diagnostics["counters"]; label: string; tone: "neutral" | "warning" | "error" }[] = [
   { key: "requests", label: "Requests", tone: "neutral" },
@@ -98,7 +101,67 @@ function PoolCard({ data }: { data: Diagnostics }) {
           <dd>{p.timeout_seconds} s</dd>
         </div>
       </dl>
+      <PoolHistory data={data} />
     </section>
+  );
+}
+
+function PoolHistory({ data }: { data: Diagnostics }) {
+  const rows = data.pool_history.map((m) => ({ ...m, time: clock.format(new Date(m.at)) }));
+  const endpoints = data.pool_endpoints;
+  return (
+    <div className="pool-usage">
+      <h3 className="pool-usage-title">
+        Recent usage <span className="card-hint">PEAK CONNECTIONS PER MINUTE, LAST 3 HOURS, UTC</span>
+      </h3>
+      {rows.length === 0 ? (
+        <p className="empty">No database requests yet.</p>
+      ) : (
+        <div className="pool-chart">
+          <ResponsiveContainer width="100%" height={160}>
+            <BarChart data={rows} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="time" tick={{ fontSize: 11 }} minTickGap={32} />
+              <YAxis allowDecimals={false} domain={[0, data.pool.max_size]} tick={{ fontSize: 11 }} />
+              <Tooltip
+                formatter={(value, name) => [value, name === "peak_in_use" ? "Peak in use" : "Connections served"]}
+                labelFormatter={(label) => `${label} UTC`}
+              />
+              <ReferenceLine y={data.pool.max_size} stroke="#d97706" strokeDasharray="4 4" label={{ value: "limit", fontSize: 11, fill: "#d97706", position: "insideTopRight" }} />
+              <Bar dataKey="peak_in_use" fill="#0f766e" radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      {endpoints.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>What used a connection</th>
+                <th>Endpoint</th>
+                <th className="num">Connections</th>
+                <th className="num">Avg held</th>
+                <th className="num">Longest</th>
+                <th>Last used</th>
+              </tr>
+            </thead>
+            <tbody>
+              {endpoints.map((e) => (
+                <tr key={e.path}>
+                  <td className="strong">{e.purpose}</td>
+                  <td className="diag-path">{e.path}</td>
+                  <td className="num">{number.format(e.connections)}</td>
+                  <td className="num">{formatMs(e.avg_hold_ms)}</td>
+                  <td className="num">{formatMs(e.max_hold_ms)}</td>
+                  <td>{formatUtc(e.last_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -220,15 +283,14 @@ export function DiagnosticsView({ state }: { state: DiagState }) {
       {data && (
         <div className={state.kind === "unreachable" ? "diag-stale" : undefined}>
           <div className="diag-stack">
-            <div className="diag-grid">
-              <DatabaseCard data={data} />
-              <PoolCard data={data} />
-            </div>
+            <DatabaseCard data={data} />
+            <PoolCard data={data} />
             <Counters data={data} />
             <EventsTable data={data} />
           </div>
         </div>
       )}
+      <DataQualityCard />
       <BrowserRequests />
     </>
   );
