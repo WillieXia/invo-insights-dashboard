@@ -34,4 +34,6 @@ FROM raw.calls
 WHERE is_pseudo
 ORDER BY call_id, updated_at::timestamptz DESC, row_id DESC;
 
+\ir 02_call_journey.sql
+
 COMMIT;

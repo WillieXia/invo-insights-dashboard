@@ -143,3 +143,11 @@ Each real load (`sql/02_load.sql`) ends by running `sql/02_load_audit.sql` in it
 ## Insights tab
 
 The Insights tab follows the same filters as the Overview. Hour and weekday use each office's local time; caller-based charts link calls by `caller_number_hash` across the whole history, while the filters choose which calls start each journey. Follow-up windows are 24 hours and 7 days, and only calls at least 7 days older than the latest call are counted, so every call has had its full window. A caller's journey starts from their first booking ever, and only counts if that booking matches the filters. The qualified-not-booked pool counts callers whose qualified call was not followed by a booking.
+
+The caller-history parts of Insights (open leads, missed-call and voicemail follow-up, caller journeys, new vs returning) read a precomputed table, `call_journey`, instead of searching each caller's history per request:
+
+- **What it holds:** one row per call and pseudo scope (real only, real plus pseudo) with that call's journey facts: returning caller, booked later, called back within 24 hours or 7 days, booked within 7 days, first booking, calls and days to book.
+- **When it is built:** at the end of every load (`sql/02_call_journey.sql`, included by `02_load.sql` and `02_load_pseudo.sql`), in the same transaction, using one sorted pass over `calls` with window functions.
+- **Freshness:** `call_journey_state` holds one row while the table matches `calls`. A trigger on `calls` deletes that row on any insert, update, delete or truncate, so a write that skips the rebuild makes Insights fall back to the live queries (slower, still correct). Rebuild by hand as the admin with `psql -1 -v ON_ERROR_STOP=1 -f sql/02_call_journey.sql`.
+- **Caveats:** the rebuild adds time to every load (2 to 5 minutes on 7.9M calls) and briefly blocks Insights while it swaps in the new rows, and the 7-day follow-up window is fixed into the table (changing `FOLLOW_UP_DAYS` makes it stale until rebuilt with a matching window).
+- **Checks:** `backend/tests/test_journey.py` compares the table-backed and live Insights results across ranges, filters and both pseudo scopes.
