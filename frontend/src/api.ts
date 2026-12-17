@@ -5,6 +5,7 @@ import type {
   Filters,
   Granularity,
   OfficeMetrics,
+  SourceHistoryPoint,
   SourceOutcomes,
   Summary,
   VolumePoint,
@@ -74,6 +75,8 @@ export const api = {
     getJson<SourceOutcomes[]>(`/api/outcomes-by-source?${toParams(f)}`, signal),
   history: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<HistoryPoint[]>(`/api/history?${toParams(f, { granularity })}`, signal),
+  sourceHistory: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
+    getJson<SourceHistoryPoint[]>(`/api/source-history?${toParams(f, { granularity })}`, signal),
   offices: (f: Filters, signal?: AbortSignal) => getJson<OfficeMetrics[]>(`/api/offices?${toParams(f)}`, signal),
   volume: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<VolumePoint[]>(`/api/volume?${toParams(f, { granularity })}`, signal),

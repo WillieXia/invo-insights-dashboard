@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { CallFeed } from "./components/CallFeed";
+import { CallTrend } from "./components/CallTrend";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
+import { FunnelStrip } from "./components/FunnelStrip";
+import type { SourceMetric } from "./components/SourceHistory";
 import { Hero } from "./components/Hero";
-import { KpiStrip } from "./components/KpiStrip";
 import { OfficeMap } from "./components/OfficeMap";
-import { OutcomeMix } from "./components/OutcomeMix";
 import { OutcomesBySource } from "./components/OutcomesBySource";
 import { ReturnBySource } from "./components/ReturnBySource";
 import { SpendStrip } from "./components/SpendStrip";
-import { VolumeChart } from "./components/VolumeChart";
 import { POLL_BACKGROUND_MS, POLL_VISIBLE_MS, formatUtc, hintLabel, toneOf } from "./diagnostics";
 import { compareSummaries, comparisonWindows, spendDeltas } from "./period";
 import type { ComparisonWindows, PriorResult } from "./period";
@@ -28,6 +28,7 @@ import type {
   OfficeMetrics,
   Outcome,
   RangeKey,
+  SourceHistoryPoint,
   SourceOutcomes,
   VolumePoint,
 } from "./types";
@@ -93,6 +94,10 @@ function writeFilters(f: Filters, granularity: Granularity, tab: Tab) {
   window.history.replaceState(null, "", `?${p.toString()}`);
 }
 
+function requestKey(filters: Filters | undefined, granularity: Granularity | null): string {
+  return JSON.stringify([filters ?? null, granularity]);
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>(readTab);
   const [options, setOptions] = useState<FilterOptions | null>(null);
@@ -104,7 +109,10 @@ export default function App() {
   const [summary, setSummary] = useState<KpiSummary | null>(null);
   const [bySource, setBySource] = useState<SourceOutcomes[] | null>(null);
   const [history, setHistory] = useState<{ key: string; points: HistoryPoint[] } | null>(null);
+  const [sourceHistory, setSourceHistory] = useState<{ key: string; rows: SourceHistoryPoint[] } | null>(null);
   const [offices, setOffices] = useState<{ key: string; rows: OfficeMetrics[] } | null>(null);
+  const [funnelOpen, setFunnelOpen] = useState<SourceMetric | null>(null);
+  const funnelExpanded = funnelOpen !== null;
   const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -193,7 +201,7 @@ export default function App() {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
-    const key = JSON.stringify(current);
+    const key = requestKey(settled.filters, null);
     api
       .offices({ ...current, to: span.currentTo }, controller.signal)
       .then((rows) => setOffices({ key, rows }))
@@ -209,7 +217,7 @@ export default function App() {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
-    const key = JSON.stringify([current, volumeGranularity]);
+    const key = requestKey(settled.filters, volumeGranularity);
     api
       .history({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
       .then((points) => setHistory({ key, points }))
@@ -220,6 +228,22 @@ export default function App() {
       });
     return () => controller.abort();
   }, [settled, volumeGranularity]);
+
+  useEffect(() => {
+    if (!funnelExpanded || !settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
+    const { filters: current, windows: span } = settled;
+    const controller = new AbortController();
+    const key = requestKey(settled.filters, volumeGranularity);
+    api
+      .sourceHistory({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
+      .then((rows) => setSourceHistory({ key, rows }))
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return;
+        setSourceHistory(null);
+        setError(e.message);
+      });
+    return () => controller.abort();
+  }, [settled, volumeGranularity, funnelExpanded]);
 
   useEffect(() => {
     if (!requested || !requested.from || !requested.to) return;
@@ -271,8 +295,9 @@ export default function App() {
   const paired = summary && summaryFor === settled && priorResult?.for === settled ? priorResult.result : null;
   const comparison = summary && paired ? compareSummaries(summary, paired) : null;
   const compareLabel = windows?.prior?.label ?? null;
-  const historyPoints = history && history.key === JSON.stringify([requested, volumeGranularity]) ? history.points : null;
-  const officeRows = offices && offices.key === JSON.stringify(requested) ? offices.rows : null;
+  const historyKey = requestKey(settled?.filters, volumeGranularity);
+  const historyPoints = history && history.key === historyKey ? history.points : null;
+  const officeRows = offices && offices.key === requestKey(settled?.filters, null) ? offices.rows : null;
   const valid = useMemo(() => validity(requested?.outcomes ?? []), [requested]);
   const spend = useMemo(() => (bySource ? spendMetrics(paidTotals(bySource), valid) : null), [bySource, valid]);
   const priorSpend = paired?.status === "ok" ? spendMetrics(paidTotals(paired.rows), valid) : null;
@@ -366,7 +391,14 @@ export default function App() {
               priorSources={paired?.status === "ok" ? paired.rows : null}
               roasValid={valid.perBooking}
             >
-              <FilterBar options={loaded} filters={filters} onChange={setFilters} />
+              <FilterBar
+                options={loaded}
+                filters={filters}
+                onChange={setFilters}
+                granularity={volumeGranularity}
+                hourlyAllowed={hourlyAllowed}
+                onGranularityChange={setGranularity}
+              />
             </Hero>
           )}
           {loaded?.has_pseudo && filters.pseudo && (
@@ -382,22 +414,21 @@ export default function App() {
               {error}
             </p>
           )}
-          <KpiStrip
+          <FunnelStrip
             summary={summary}
             deltas={comparison?.deltas ?? null}
             label={compareLabel}
             emptyText={comparison?.emptyText ?? ""}
+            history={sourceHistory && sourceHistory.key === historyKey ? sourceHistory.rows : null}
+            granularity={volumeGranularity}
+            open={funnelOpen}
+            onOpen={setFunnelOpen}
           />
-          <div className="grid">
-            <OutcomeMix data={bySource} />
-            <VolumeChart
-              data={volume}
-              granularity={volumeGranularity}
-              hourlyAllowed={hourlyAllowed}
-              onGranularityChange={setGranularity}
-              realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
-            />
-          </div>
+          <CallTrend
+            data={volume}
+            granularity={volumeGranularity}
+            realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
+          />
           <SpendStrip
             metrics={spend}
             deltas={spendChange}

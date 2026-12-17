@@ -281,12 +281,20 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
         SELECT b.bucket,
                count(f.bucket) AS calls,
                count(*) FILTER (WHERE f.answered) AS answered,
-               count(*) FILTER (WHERE f.outcome = 'booked') AS booked
+               {counts}
         FROM b LEFT JOIN f ON f.bucket = b.bucket
         GROUP BY b.bucket
         ORDER BY b.bucket
         """
-    ).format(outcome=OUTCOME_EXPR, base=BASE, where=where)
+    ).format(
+        outcome=OUTCOME_EXPR,
+        base=BASE,
+        where=where,
+        counts=sql.SQL(", ").join(
+            sql.SQL("count(*) FILTER (WHERE f.outcome = {}) AS {}").format(sql.Literal(o), sql.Identifier(o))
+            for o in OUTCOMES
+        ),
+    )
     with cursor() as cur:
         cur.execute(query, params)
         return cur.fetchall()
@@ -348,6 +356,51 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
     ).format(ctes=ctes, outcome=OUTCOME_EXPR, base=BASE, where=where)
     with cursor() as cur:
         cur.execute(query, {**spend_params, **params})
+        return cur.fetchall()
+
+
+def get_source_history(f: Filters, granularity: str) -> list[dict]:
+    where, params = _where(f)
+    step = "1 hour" if granularity == "hour" else "1 day"
+    params.update({"gran": granularity, "step": step})
+    query = sql.SQL(
+        """
+        WITH f AS (
+            SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
+                   {source_id} AS source_id,
+                   {source} AS source,
+                   c.answered,
+                   {outcome} AS outcome
+            {base} WHERE {where}
+        ),
+        b AS (
+            SELECT generate_series(
+                date_trunc(%(gran)s, %(start)s::timestamptz),
+                date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
+                %(step)s::interval
+            ) AS bucket
+        ),
+        s AS (SELECT DISTINCT source_id, source FROM f),
+        agg AS (
+            SELECT bucket, source_id,
+                   count(*) AS calls,
+                   count(*) FILTER (WHERE answered) AS answered,
+                   count(*) FILTER (WHERE outcome = 'booked') AS booked,
+                   count(*) FILTER (WHERE outcome = 'qualified_lead') AS qualified_leads
+            FROM f GROUP BY 1, 2
+        )
+        SELECT b.bucket, s.source_id, s.source,
+               COALESCE(agg.calls, 0) AS calls,
+               COALESCE(agg.answered, 0) AS answered,
+               COALESCE(agg.booked, 0) AS booked,
+               COALESCE(agg.qualified_leads, 0) AS qualified_leads
+        FROM b CROSS JOIN s
+        LEFT JOIN agg ON agg.bucket = b.bucket AND agg.source_id = s.source_id
+        ORDER BY b.bucket, s.source
+        """
+    ).format(source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, outcome=OUTCOME_EXPR, base=BASE, where=where)
+    with cursor() as cur:
+        cur.execute(query, params)
         return cur.fetchall()
 
 

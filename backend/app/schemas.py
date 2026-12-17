@@ -128,6 +128,11 @@ class VolumePoint(BaseModel):
     calls: int
     answered: int
     booked: int
+    qualified_lead: int
+    not_qualified: int
+    missed: int
+    voicemail: int
+    unknown: int
 
 
 class HistoryPoint(BaseModel):
@@ -141,6 +146,16 @@ class HistoryPoint(BaseModel):
     paid_booked: int
     paid_revenue: float
     spend: float
+
+
+class SourceHistoryPoint(BaseModel):
+    bucket: datetime
+    source_id: str
+    source: str
+    calls: int
+    answered: int
+    booked: int
+    qualified_leads: int
 
 
 class CallRow(BaseModel):
