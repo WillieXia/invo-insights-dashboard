@@ -34,4 +34,7 @@ FROM raw.calls
 WHERE is_pseudo
 ORDER BY call_id, updated_at::timestamptz DESC, row_id DESC;
 
+\set pseudo true
+\ir 02_rollup.sql
+
 COMMIT;

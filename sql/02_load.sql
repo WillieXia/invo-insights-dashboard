@@ -1,7 +1,7 @@
 BEGIN;
 
 TRUNCATE raw.calls, raw.campaigns, raw.locations;
-TRUNCATE calls, campaigns, locations;
+TRUNCATE calls, campaigns, locations, calls_daily;
 
 \copy raw.locations (location_id, name, timezone) FROM 'data/locations.csv' WITH (FORMAT csv, HEADER true)
 \copy raw.campaigns (campaign_id, name, channel, daily_budget_usd) FROM 'data/campaigns.csv' WITH (FORMAT csv, HEADER true)
@@ -36,6 +36,9 @@ SELECT DISTINCT ON (call_id)
 FROM raw.calls
 WHERE NOT is_pseudo
 ORDER BY call_id, updated_at::timestamptz DESC, row_id DESC;
+
+\set pseudo false
+\ir 02_rollup.sql
 
 COMMIT;
 

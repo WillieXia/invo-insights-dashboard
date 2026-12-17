@@ -128,6 +128,8 @@ CodeQL and Dependabot run alongside. `.github/workflows/pr-risk.yml` adds a Clau
 
 ## Load audit
 
+Both loads finish by running `sql/02_rollup.sql`, which rebuilds `calls_daily`: one row per day, campaign, location, outcome, answered flag, agent and pseudo flag. Day-level and whole-range queries (summary, sources, offices, daily series) read those rollup rows for full UTC days and the raw `calls` table only for the partial first and last day and for hourly views, so cost follows the number of days, not the number of calls. `backend/tests/test_rollup.py` checks the two paths return the same numbers.
+
 Each real load (`sql/02_load.sql`) ends by running `sql/02_load_audit.sql` in its own transaction after the data commits, so an audit failure cannot roll back a load. It rewrites the `load_audit` table with what the load read, dropped and flagged. The Diagnostics tab shows it, so rows that were filtered out are evaluated at ingest rather than re-derived later. The Diagnostics tab also charts connection-pool usage per minute and lists which endpoints held connections.
 
 ## Insights tab

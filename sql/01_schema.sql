@@ -75,6 +75,20 @@ CREATE TABLE IF NOT EXISTS calls (
     is_pseudo boolean NOT NULL DEFAULT false
 );
 
+CREATE TABLE IF NOT EXISTS calls_daily (
+    day date NOT NULL,
+    campaign_id text,
+    location_id text NOT NULL,
+    outcome text,
+    answered boolean NOT NULL,
+    agent_id text,
+    is_pseudo boolean NOT NULL,
+    calls integer NOT NULL,
+    revenue numeric NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS calls_daily_day_idx ON calls_daily (day);
+
 CREATE TABLE IF NOT EXISTS load_audit (
     check_name text PRIMARY KEY,
     position integer NOT NULL,
