@@ -474,9 +474,13 @@ def solve_scale(exposures: list[Exposure], mean: int) -> float:
     def average(k: float) -> float:
         return sum(min(max(k * x, low), high) for x in expected) / len(expected)
 
+    if not any(x > 0 for x in expected):
+        return 0.0
     lo, hi = 0.0, 1.0
     while average(hi) < mean:
         hi *= 2
+        if hi > 1e18:
+            return hi
     for _ in range(100):
         mid = (lo + hi) / 2
         if average(mid) < mean:
@@ -727,8 +731,11 @@ class Stats:
     def report(self, profile: Profile, window: Window, daily_mean: int) -> None:
         counts = list(self.daily.values())
         total = sum(counts)
-        weekday = [n for d, n in self.daily.items() if d.weekday() < 5]
-        weekend = [n for d, n in self.daily.items() if d.weekday() >= 5]
+        if not counts or total == 0:
+            print("pseudo window produced no calls")
+            return
+        weekday = [n for d, n in self.daily.items() if d.weekday() < 5] or [0]
+        weekend = [n for d, n in self.daily.items() if d.weekday() >= 5] or [0]
         by_month: dict[str, list[int]] = defaultdict(list)
         for d, n in self.daily.items():
             by_month[d.strftime("%Y-%m")].append(n)
@@ -738,7 +745,7 @@ class Stats:
         print(
             f"errors: {self.raw_rows - total} duplicate rows, "
             f"{self.unattributed / total:.1%} missing campaign, "
-            f"{self.unfilled / self.answered:.1%} of answered calls with no outcome"
+            f"{self.unfilled / max(self.answered, 1):.1%} of answered calls with no outcome"
         )
         print(f"per day: mean {total / len(counts):.0f} (target {daily_mean}), min {min(counts)}, max {max(counts)}")
         print(f"weekday mean {statistics.mean(weekday):.0f}, weekend mean {statistics.mean(weekend):.0f}")

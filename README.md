@@ -76,7 +76,7 @@ Run `scripts/load.ps1 -Pseudo` (real plus pseudo) or `scripts/load.ps1 -PseudoOn
 
 What the pseudo data contains:
 - 730 days, 2024-09-01 to 2026-08-31, ending the day before the real data starts
-- About 10,000 calls a day on average by default (about 7.3M rows), each day between 5% and 300% of that average. Pseudo data is meant to be treated as real traffic for stress-testing the stack, only marked `is_pseudo`
+- About 10,000 calls a day on average by default (about 7.3M rows), each day between 5% and 300% of that average. Pseudo data is realistic traffic for stress-testing the stack. It is marked `is_pseudo`, and every query that must exclude it filters on that column; the dashboard shows a banner while it is included
 - Weekends much quieter; quarter-end weeks and seasonal peaks busier
 - Real campaign and office ids, plus pseudo-only sources and offices that phase out before the real data
 - Offices in proportion to the real data, so the busiest regions get the most calls
