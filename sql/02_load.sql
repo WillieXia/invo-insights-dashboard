@@ -34,6 +34,7 @@ SELECT DISTINCT ON (call_id)
         WHEN answered::boolean AND outcome IS NULL THEN 'answered_no_outcome'
     END
 FROM raw.calls
+WHERE NOT is_pseudo
 ORDER BY call_id, updated_at::timestamptz DESC, row_id DESC;
 
 COMMIT;

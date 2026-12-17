@@ -3,31 +3,50 @@ import csv
 import hashlib
 import math
 import random
+import statistics
+from bisect import bisect_right
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from itertools import accumulate
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED = 11
 PSEUDO_DAYS = 730
+DAILY_MEAN = 10_000
+LOW_FACTOR = 0.05
+HIGH_FACTOR = 3.0
 GROWTH_START = 0.6
-NOISE_SIGMA = 0.08
+DAY_NOISE_SIGMA = 0.12
+ANSWER_NOISE_SIGMA = 0.05
+BOOKING_NOISE_SIGMA = 0.25
+DOW_EXPONENT = 2.0
+CALLER_RETRIES = 8
+BLANK_OUTCOME_SHARE = 0.084
+FILL_SHARE = 0.87
+RESEND_SHARE = 0.02
+RESEND_AGAIN_SHARE = 0.04
+REVISION_SECONDS = (2 * 3600, 72 * 3600)
+QUARTER_END_BOOST = 1.12
+QUARTER_END_MONTHS = frozenset({3, 6, 9, 12})
 PRICE_DRIFT_PER_YEAR = 0.04
+PSEUDO_SOURCE = "pseudo/calls.csv"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 MONTH_FACTOR = {
-    1: 1.05,
-    2: 0.98,
-    3: 0.97,
-    4: 0.99,
-    5: 1.01,
-    6: 1.04,
-    7: 1.08,
-    8: 1.06,
-    9: 0.99,
-    10: 0.97,
-    11: 0.95,
-    12: 0.91,
+    1: 1.06,
+    2: 0.97,
+    3: 1.04,
+    4: 0.98,
+    5: 1.00,
+    6: 1.05,
+    7: 0.92,
+    8: 0.95,
+    9: 1.06,
+    10: 1.03,
+    11: 1.08,
+    12: 0.93,
 }
 ANSWERED_OUTCOMES = ("booked", "qualified_lead", "not_qualified", "")
 
@@ -46,8 +65,8 @@ CALL_FIELDS = [
     "revenue_usd",
     "agent_id",
     "updated_at",
-    "dq_flag",
     "is_pseudo",
+    "source_file",
 ]
 CAMPAIGN_FIELDS = ["campaign_id", "name", "channel", "daily_budget_usd", "is_pseudo"]
 LOCATION_FIELDS = ["location_id", "name", "timezone", "is_pseudo"]
@@ -216,7 +235,7 @@ class Source:
     campaign_id: str | None
     channel: str
     tracking: list[str]
-    daily: float
+    weight: float
     answer_rate: float
     mix: tuple[float, ...]
     lifecycle: Lifecycle = Lifecycle()
@@ -341,7 +360,7 @@ def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict
                 campaign_id=campaign_id,
                 channel=channel,
                 tracking=sorted({r["tracking_number"] for r in group}),
-                daily=len(group) / real_days,
+                weight=len(group),
                 answer_rate=sum(1 for r in group if r["answered"] == "true") / len(group),
                 mix=answered_mix(group, global_mix),
                 lifecycle=CAMPAIGN_LAUNCHES.get(key, Lifecycle()),
@@ -355,7 +374,7 @@ def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict
                 campaign_id=spec["campaign_id"],
                 channel=spec["channel"],
                 tracking=[spec["tracking"]],
-                daily=spec["share"] * len(rows) / real_days,
+                weight=spec["share"] * len(rows),
                 answer_rate=min(0.98, global_answer * spec["answer"]),
                 mix=mix,
                 lifecycle=spec["lifecycle"],
@@ -397,70 +416,153 @@ def build_profile(calls: list[dict], campaigns: list[dict], locations: list[dict
     )
 
 
-def poisson(rng: random.Random, lam: float) -> int:
-    if lam <= 0:
-        return 0
-    if lam >= 30:
-        return max(0, round(rng.gauss(lam, math.sqrt(lam))))
-    limit, k, p = math.exp(-lam), 0, 1.0
-    while True:
-        p *= rng.random()
-        if p <= limit:
-            return k
-        k += 1
-
-
 def pick_duration(rng: random.Random, profile: Profile, bucket: str) -> int:
     pool = profile.durations.get(bucket) or profile.durations["all"]
     return max(1, round(rng.choice(pool) * rng.uniform(0.9, 1.1)))
 
 
-def make_call(rng, profile, day, src, offices, office_weights, active, window):
-    hour = rng.choices(range(24), weights=profile.hour_weights)[0]
-    for a in active:
-        if a.quiet_hours and a.quiet_hours[0] <= hour < a.quiet_hours[1]:
-            return None
+def bounds(mean: int) -> tuple[int, int]:
+    return max(1, round(mean * LOW_FACTOR)), max(2, round(mean * HIGH_FACTOR))
+
+
+def quarter_boost(day: date) -> float:
+    if day.month not in QUARTER_END_MONTHS:
+        return 1.0
+    next_month = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return QUARTER_END_BOOST if (next_month - day).days <= 7 else 1.0
+
+
+@dataclass
+class Exposure:
+    day: date
+    shape: float
+    base: float
+    sources: list[tuple[Source, float, list[Anomaly]]]
+    offices: list[float]
+    hours: list[float]
+
+
+def exposure(profile: Profile, span: int, i: int, day: date, rng: random.Random) -> Exposure:
+    growth = GROWTH_START + (1 - GROWTH_START) * i / max(1, span - 1)
+    shock = math.exp(rng.gauss(0, DAY_NOISE_SIGMA))
+    dow = profile.dow_factor[day.weekday()] ** DOW_EXPONENT
+    shape = growth * MONTH_FACTOR[day.month] * quarter_boost(day) * dow * shock
+    todays = [a for a in ANOMALIES if a.start <= day <= a.end]
+    live = [(src, src.weight * src.lifecycle.level(day)) for src in profile.sources]
+    live = [(src, w) for src, w in live if w > 0]
+    mix_total = sum(w for _, w in live)
+    sources = []
+    anomaly_factor = 0.0
+    for src, w in live:
+        active = [a for a in todays if a.applies(src.channel, src.campaign_id, day)]
+        volume = math.prod(a.volume for a in active)
+        share = w / mix_total * volume
+        if share > 0:
+            sources.append((src, share, active))
+        anomaly_factor += share
+    quiet = {h for a in todays if a.quiet_hours for h in range(*a.quiet_hours)}
+    hours = [0.0 if h in quiet else w for h, w in enumerate(profile.hour_weights)]
+    offices = [o.weight * o.lifecycle.level(day) for o in profile.offices]
+    keep = sum(hours) / sum(profile.hour_weights)
+    return Exposure(day, shape, anomaly_factor * keep, sources, offices, hours)
+
+
+def solve_scale(exposures: list[Exposure], mean: int) -> float:
+    low, high = bounds(mean)
+    expected = [e.shape * e.base for e in exposures]
+
+    def average(k: float) -> float:
+        return sum(min(max(k * x, low), high) for x in expected) / len(expected)
+
+    if not any(x > 0 for x in expected):
+        return 0.0
+    lo, hi = 0.0, 1.0
+    while average(hi) < mean:
+        hi *= 2
+        if hi > 1e18:
+            return hi
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        if average(mid) < mean:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+
+def day_total(rng: random.Random, expected: float, mean: int) -> int:
+    low, high = bounds(mean)
+    margin = min(3 * math.sqrt(high), (high - low) / 4)
+    center = min(max(expected, low + margin), high - margin)
+    return min(high, max(low, round(rng.gauss(center, math.sqrt(center)))))
+
+
+@dataclass
+class Plan:
+    src: Source
+    weight: float
+    answer: float
+    revenue_mult: float
+    unattributed: float
+    mix: tuple[float, ...]
+
+
+def plan_sources(rng: random.Random, e: Exposure) -> list[Plan]:
+    plans = []
+    for src, weight, active in e.sources:
+        answer_mult = math.prod(a.answer for a in active)
+        revenue_mult = math.prod(a.revenue for a in active)
+        unattributed = max((a.unattributed for a in active), default=0.0)
+        answer = min(0.98, src.answer_rate * answer_mult * math.exp(rng.gauss(0, ANSWER_NOISE_SIGMA)))
+        booked, qualified, not_qualified, _ = src.mix
+        booked *= math.exp(rng.gauss(0, BOOKING_NOISE_SIGMA))
+        mix = normalized([booked, qualified, not_qualified, 0.0])
+        plans.append(Plan(src, weight, answer, revenue_mult, unattributed, mix))
+    return plans
+
+
+def pick(rng: random.Random, cumulative: list[float]) -> int:
+    return bisect_right(cumulative, rng.random() * cumulative[-1])
+
+
+def make_call(
+    rng: random.Random,
+    profile: Profile,
+    day: date,
+    plan: Plan,
+    offices: list[Office],
+    office_cum: list[float],
+    hour_cum: list[float],
+    window: Window,
+) -> dict:
+    hour = pick(rng, hour_cum)
     started = datetime(day.year, day.month, day.day, hour, rng.randrange(60), rng.randrange(60), tzinfo=UTC)
-
-    answer_mult = 1.0
-    revenue_mult = 1.0
-    unattributed = 0.0
-    for a in active:
-        answer_mult *= a.answer
-        revenue_mult *= a.revenue
-        unattributed = max(unattributed, a.unattributed)
-
-    office = rng.choices(offices, weights=office_weights)[0]
+    office = offices[pick(rng, office_cum)]
+    src = plan.src
     campaign_id, channel, tracking = src.campaign_id, src.channel, rng.choice(src.tracking)
-    if campaign_id is not None and unattributed and rng.random() < unattributed:
+    if campaign_id is not None and plan.unattributed and rng.random() < plan.unattributed:
         pool = [s for s in profile.sources if s.campaign_id is None and s.channel == channel] or [
             s for s in profile.sources if s.campaign_id is None
         ]
         if pool:
             campaign_id, tracking = None, rng.choice(rng.choice(pool).tracking)
 
-    answered = rng.random() < min(0.98, src.answer_rate * answer_mult)
+    answered = rng.random() < plan.answer
     revenue = None
     if answered:
-        outcome = rng.choices(ANSWERED_OUTCOMES, weights=src.mix)[0]
+        outcome = rng.choices(ANSWERED_OUTCOMES, weights=plan.mix)[0]
         duration = pick_duration(rng, profile, outcome or "unknown")
         agent = rng.choice(office.agents)
         if outcome == "booked" and profile.revenues:
             years_back = (window.end - day).days / 365
             price = 1 - PRICE_DRIFT_PER_YEAR * years_back
-            revenue = round(rng.choice(profile.revenues) * rng.uniform(0.85, 1.15) * revenue_mult * price, 2)
+            revenue = round(rng.choice(profile.revenues) * rng.uniform(0.85, 1.15) * plan.revenue_mult * price, 2)
     else:
         outcome = "voicemail" if rng.random() < profile.voicemail_share else "missed"
         duration = pick_duration(rng, profile, outcome)
         agent = ""
     ended = started + timedelta(seconds=duration)
-    updated = ended + timedelta(seconds=rng.randint(5, 60))
-    if campaign_id is None:
-        dq_flag = "missing_campaign"
-    elif answered and not outcome:
-        dq_flag = "answered_no_outcome"
-    else:
-        dq_flag = ""
+    updated = ended + timedelta(seconds=rng.randint(1, 30))
     return {
         "started_at": stamp(started),
         "ended_at": stamp(ended),
@@ -475,24 +577,31 @@ def make_call(rng, profile, day, src, offices, office_weights, active, window):
         "revenue_usd": f"{revenue:.2f}" if revenue is not None else "",
         "agent_id": agent,
         "updated_at": stamp(updated),
-        "dq_flag": dq_flag,
         "is_pseudo": "true",
+        "source_file": PSEUDO_SOURCE,
     }
 
 
 class CallerPool:
-    def __init__(self) -> None:
+    def __init__(self, profile: Profile) -> None:
+        self.gaps = profile.repeat_gaps
+        self.share = profile.repeat_share
+        self.horizon = int(max(self.gaps, default=0)) + 2
         self.by_day: dict[date, list[str]] = defaultdict(list)
         self.last_day: dict[str, date] = {}
         self.created = 0
 
-    def pick(self, rng: random.Random, profile: Profile, day: date) -> str:
+    def pick(self, rng: random.Random, day: date) -> str:
         caller = None
-        if profile.repeat_gaps and rng.random() < profile.repeat_share:
-            target = day - timedelta(days=math.ceil(rng.choice(profile.repeat_gaps)))
-            latest = [c for c in self.by_day.get(target, []) if self.last_day[c] == target]
-            if latest:
-                caller = rng.choice(latest)
+        if self.gaps and rng.random() < self.share:
+            target = day - timedelta(days=math.ceil(rng.choice(self.gaps)))
+            pool = self.by_day.get(target)
+            if pool:
+                for _ in range(CALLER_RETRIES):
+                    candidate = rng.choice(pool)
+                    if self.last_day.get(candidate) == target:
+                        caller = candidate
+                        break
         if caller is None:
             self.created += 1
             caller = "h_" + hashlib.md5(f"pseudo-caller-{self.created}".encode()).hexdigest()[:8]
@@ -500,40 +609,72 @@ class CallerPool:
         self.last_day[caller] = day
         return caller
 
+    def expire(self, day: date) -> None:
+        old = day - timedelta(days=self.horizon)
+        for caller in self.by_day.pop(old, []):
+            if self.last_day.get(caller) == old:
+                del self.last_day[caller]
 
-def generate(profile: Profile, window: Window, seed: int = SEED) -> list[dict]:
+
+def revise(rng: random.Random, row: dict) -> list[dict]:
+    answered = row["answered"] == "true"
+    if answered and rng.random() < BLANK_OUTCOME_SHARE:
+        first = dict(row, outcome="", revenue_usd="")
+        filled = rng.random() < FILL_SHARE
+    else:
+        first = dict(row)
+        filled = False
+    versions = [first]
+    if filled:
+        versions.append(dict(row))
+    if rng.random() < RESEND_SHARE:
+        versions.append(dict(versions[-1]))
+        if rng.random() < RESEND_AGAIN_SHARE:
+            versions.append(dict(versions[-1]))
+    at = parse_stamp(row["updated_at"])
+    for version in versions[1:]:
+        at = at + timedelta(seconds=rng.randint(*REVISION_SECONDS))
+        version["updated_at"] = stamp(at)
+    return versions
+
+
+def generate(
+    profile: Profile, window: Window, seed: int = SEED, daily_mean: int = DAILY_MEAN
+) -> Iterator[tuple[date, list[dict]]]:
     rng = random.Random(seed)
     days = window.days()
-    span = max(1, len(days) - 1)
-    real_dates = [(profile.first_real + timedelta(days=i)).date() for i in range(profile.real_days)]
-    season_ref = sum(MONTH_FACTOR[d.month] for d in real_dates) / len(real_dates)
-    rows: list[dict] = []
-    callers = CallerPool()
-    for i, day in enumerate(days):
-        office_weights = [o.weight * o.lifecycle.level(day) for o in profile.offices]
-        if not sum(office_weights):
+    exposures = [exposure(profile, len(days), i, day, rng) for i, day in enumerate(days)]
+    scale = solve_scale(exposures, daily_mean)
+    low, high = bounds(daily_mean)
+    callers = CallerPool(profile)
+    counter = 0
+    for e in exposures:
+        expected = min(max(scale * e.shape * e.base, low), high)
+        total = day_total(rng, expected, daily_mean)
+        plans = plan_sources(rng, e) if e.sources else []
+        if not plans or not sum(e.offices) or not sum(e.hours):
+            yield e.day, []
+            callers.expire(e.day)
             continue
-        growth = GROWTH_START + (1 - GROWTH_START) * i / span
-        shock = math.exp(rng.gauss(0, NOISE_SIGMA))
-        base = growth * MONTH_FACTOR[day.month] / season_ref * profile.dow_factor[day.weekday()] * shock
-        todays = [a for a in ANOMALIES if a.start <= day <= a.end]
-        for src in profile.sources:
-            level = src.lifecycle.level(day)
-            if level <= 0:
-                continue
-            active = [a for a in todays if a.applies(src.channel, src.campaign_id, day)]
-            volume = 1.0
-            for a in active:
-                volume *= a.volume
-            for _ in range(poisson(rng, src.daily * base * level * volume)):
-                row = make_call(rng, profile, day, src, profile.offices, office_weights, active, window)
-                if row:
-                    row["caller_number_hash"] = callers.pick(rng, profile, day)
-                    rows.append(row)
-    rows.sort(key=lambda r: (r["started_at"], r["tracking_number"]))
-    for n, row in enumerate(rows, start=1):
-        row["call_id"] = f"p_{n:06d}"
-    return [{k: row[k] for k in CALL_FIELDS} for row in rows]
+        src_cum = list(accumulate(p.weight for p in plans))
+        office_cum = list(accumulate(e.offices))
+        hour_cum = list(accumulate(e.hours))
+        rows = []
+        for _ in range(total):
+            plan = plans[pick(rng, src_cum)]
+            row = make_call(rng, profile, e.day, plan, profile.offices, office_cum, hour_cum, window)
+            row["caller_number_hash"] = callers.pick(rng, e.day)
+            rows.append(row)
+        rows.sort(key=lambda r: (r["started_at"], r["tracking_number"]))
+        out = []
+        for row in rows:
+            counter += 1
+            call_id = f"p_{counter:06d}"
+            for version in revise(rng, row):
+                version["call_id"] = call_id
+                out.append({k: version[k] for k in CALL_FIELDS})
+        yield e.day, out
+        callers.expire(e.day)
 
 
 def read_csv(path: Path) -> list[dict]:
@@ -566,20 +707,63 @@ def pseudo_dimensions(profile: Profile) -> tuple[list[dict], list[dict]]:
     return campaigns, locations
 
 
-def report(profile: Profile, window: Window, calls: list[dict]) -> None:
-    by_month = Counter(r["started_at"][:7] for r in calls)
-    print(f"pseudo window {window.start} to {window.end - timedelta(days=1)}: {len(calls)} calls")
-    print("calls per month: " + ", ".join(f"{m} {n}" for m, n in sorted(by_month.items())))
-    seen = defaultdict(list)
-    for r in calls:
-        seen[r["campaign_id"] or "(unattributed)"].append(r["started_at"][:10])
-    for c in profile.pseudo_campaigns:
-        days = seen.get(c["campaign_id"], [])
-        if days:
-            print(f"  {c['campaign_id']} {c['name']}: {min(days)} to {max(days)}")
-    in_window = [a for a in ANOMALIES if window.start <= a.start < window.end and a.name != "Holiday"]
-    for a in in_window:
-        print(f"  anomaly {a.start} to {a.end}: {a.name}")
+class Stats:
+    def __init__(self) -> None:
+        self.daily: dict[date, int] = {}
+        self.raw_rows = 0
+        self.offices: Counter = Counter()
+        self.outcomes: Counter = Counter()
+        self.unfilled = 0
+        self.answered = 0
+        self.unattributed = 0
+
+    def add(self, day: date, rows: list[dict]) -> None:
+        self.raw_rows += len(rows)
+        latest = latest_versions(rows)
+        self.daily[day] = len(latest)
+        for r in latest:
+            self.offices[r["location_id"]] += 1
+            self.outcomes[r["outcome"] or "unknown"] += 1
+            self.answered += r["answered"] == "true"
+            self.unfilled += r["answered"] == "true" and not r["outcome"]
+            self.unattributed += not r["campaign_id"]
+
+    def report(self, profile: Profile, window: Window, daily_mean: int) -> None:
+        counts = list(self.daily.values())
+        total = sum(counts)
+        if not counts or total == 0:
+            print("pseudo window produced no calls")
+            return
+        weekday = [n for d, n in self.daily.items() if d.weekday() < 5] or [0]
+        weekend = [n for d, n in self.daily.items() if d.weekday() >= 5] or [0]
+        by_month: dict[str, list[int]] = defaultdict(list)
+        for d, n in self.daily.items():
+            by_month[d.strftime("%Y-%m")].append(n)
+        print(
+            f"pseudo window {window.start} to {window.end - timedelta(days=1)}: {total} calls, {self.raw_rows} raw rows"
+        )
+        print(
+            f"errors: {self.raw_rows - total} duplicate rows, "
+            f"{self.unattributed / total:.1%} missing campaign, "
+            f"{self.unfilled / max(self.answered, 1):.1%} of answered calls with no outcome"
+        )
+        print(f"per day: mean {total / len(counts):.0f} (target {daily_mean}), min {min(counts)}, max {max(counts)}")
+        print(f"weekday mean {statistics.mean(weekday):.0f}, weekend mean {statistics.mean(weekend):.0f}")
+        print(
+            "per-day mean by month: " + ", ".join(f"{m} {statistics.mean(v):.0f}" for m, v in sorted(by_month.items()))
+        )
+        print("offices: " + ", ".join(f"{k} {v / total:.1%}" for k, v in sorted(self.offices.items())))
+        print("outcomes: " + ", ".join(f"{k} {v / total:.1%}" for k, v in self.outcomes.most_common()))
+        in_window = [a for a in ANOMALIES if window.start <= a.start < window.end and a.name != "Holiday"]
+        for a in in_window:
+            print(f"  anomaly {a.start} to {a.end}: {a.name}")
+
+
+def positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
 
 
 def main() -> None:
@@ -588,6 +772,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=ROOT / "pseudo")
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--days", type=int, default=PSEUDO_DAYS)
+    parser.add_argument("--daily-mean", type=positive_int, default=DAILY_MEAN)
     args = parser.parse_args()
 
     profile = build_profile(
@@ -595,14 +780,19 @@ def main() -> None:
     )
     end = profile.first_real.date()
     window = Window(end - timedelta(days=args.days), end)
-    calls = generate(profile, window, args.seed)
     campaigns, locations = pseudo_dimensions(profile)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    write_csv(args.out / "calls.csv", CALL_FIELDS, calls)
     write_csv(args.out / "campaigns.csv", CAMPAIGN_FIELDS, campaigns)
     write_csv(args.out / "locations.csv", LOCATION_FIELDS, locations)
-    report(profile, window, calls)
+    stats = Stats()
+    with open(args.out / "calls.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=CALL_FIELDS, lineterminator="\n")
+        writer.writeheader()
+        for day, rows in generate(profile, window, args.seed, args.daily_mean):
+            writer.writerows(rows)
+            stats.add(day, rows)
+    stats.report(profile, window, args.daily_mean)
 
 
 if __name__ == "__main__":

@@ -102,7 +102,7 @@ jobs:
             "PIPELINE_PASSWORD=$env:PIPELINE_PASSWORD"
           ) | Set-Content .env
           foreach ($run in 1..2) {
-            ./scripts/load.ps1 -Pseudo
+            ./scripts/load.ps1 -Pseudo -PseudoDailyCalls 300
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
       - name: Apply remaining SQL scripts twice to prove they are idempotent
@@ -122,10 +122,11 @@ jobs:
             clean bigint;
             stale bigint;
             pseudo bigint;
+            pseudo_raw bigint;
             overlap bigint;
             leaked bigint;
           BEGIN
-            SELECT count(DISTINCT call_id) INTO raw_ids FROM raw.calls;
+            SELECT count(DISTINCT call_id) INTO raw_ids FROM raw.calls WHERE NOT is_pseudo;
             SELECT count(*) INTO clean FROM calls WHERE NOT is_pseudo;
             IF clean = 0 OR clean <> raw_ids THEN
               RAISE EXCEPTION 'expected % deduplicated calls, found %', raw_ids, clean;
@@ -133,7 +134,7 @@ jobs:
             SELECT count(*) INTO stale FROM calls c
             WHERE NOT c.is_pseudo AND EXISTS (
               SELECT 1 FROM raw.calls r
-              WHERE r.call_id = c.call_id AND r.updated_at::timestamptz > c.updated_at
+              WHERE NOT r.is_pseudo AND r.call_id = c.call_id AND r.updated_at::timestamptz > c.updated_at
             );
             IF stale > 0 THEN
               RAISE EXCEPTION '% calls kept an older version than the latest raw row', stale;
@@ -141,6 +142,10 @@ jobs:
             SELECT count(*) INTO pseudo FROM calls WHERE is_pseudo;
             IF pseudo = 0 THEN
               RAISE EXCEPTION 'no pseudo calls were loaded';
+            END IF;
+            SELECT count(DISTINCT call_id) INTO pseudo_raw FROM raw.calls WHERE is_pseudo;
+            IF pseudo_raw <> pseudo THEN
+              RAISE EXCEPTION '% pseudo calls from raw rows, % loaded', pseudo_raw, pseudo;
             END IF;
             SELECT count(*) INTO overlap FROM calls p
             WHERE p.is_pseudo AND p.started_at >= (SELECT min(started_at) FROM calls WHERE NOT is_pseudo);

@@ -1,4 +1,7 @@
+import argparse
+import dataclasses
 import random
+import statistics
 import sys
 import unittest
 from datetime import date, timedelta
@@ -19,10 +22,18 @@ def fixture_profile():
     return gen_pseudo.build_profile(calls, campaigns, locations)
 
 
+DAILY = 300
 PROFILE = fixture_profile()
 END = PROFILE.first_real.date()
 WINDOW = gen_pseudo.Window(END - timedelta(days=gen_pseudo.PSEUDO_DAYS), END)
-CALLS = gen_pseudo.generate(PROFILE, WINDOW)
+RAW_DAYS = list(gen_pseudo.generate(PROFILE, WINDOW, daily_mean=DAILY))
+RAW = [r for _, rows in RAW_DAYS for r in rows]
+BY_DAY = [(day, gen_pseudo.latest_versions(rows)) for day, rows in RAW_DAYS]
+CALLS = [r for _, rows in BY_DAY for r in rows]
+
+
+def flatten(days):
+    return [r for _, rows in days for r in rows]
 
 
 def on(day):
@@ -31,10 +42,11 @@ def on(day):
 
 class Generation(unittest.TestCase):
     def test_deterministic(self):
-        self.assertEqual(CALLS, gen_pseudo.generate(PROFILE, WINDOW))
+        self.assertEqual(RAW, flatten(gen_pseudo.generate(PROFILE, WINDOW, daily_mean=DAILY)))
 
     def test_different_seed_differs(self):
-        self.assertNotEqual(CALLS, gen_pseudo.generate(PROFILE, WINDOW, seed=gen_pseudo.SEED + 1))
+        other = flatten(gen_pseudo.generate(PROFILE, WINDOW, seed=gen_pseudo.SEED + 1, daily_mean=DAILY))
+        self.assertNotEqual(RAW, other)
 
     def test_history_covers_two_years_and_ends_before_real_data(self):
         self.assertEqual(CALLS[0]["started_at"][:10], WINDOW.start.isoformat())
@@ -58,8 +70,6 @@ class Generation(unittest.TestCase):
             if r["answered"] == "false":
                 self.assertEqual(r["agent_id"], "")
                 self.assertIn(r["outcome"], ("missed", "voicemail"))
-            if not r["campaign_id"]:
-                self.assertEqual(r["dq_flag"], "missing_campaign")
 
     def test_references_exist(self):
         campaigns = {c["campaign_id"] for c in PROFILE.pseudo_campaigns} | {s.campaign_id for s in PROFILE.sources}
@@ -72,6 +82,121 @@ class Generation(unittest.TestCase):
         first = [r for r in CALLS if r["started_at"] < "2024-11-01"]
         last = [r for r in CALLS if r["started_at"] >= gen_pseudo.stamp(PROFILE.first_real - timedelta(days=61))]
         self.assertGreater(len(last), len(first) * 1.2)
+
+
+class DailyVolume(unittest.TestCase):
+    def test_every_day_stays_within_the_bounds(self):
+        low, high = gen_pseudo.bounds(DAILY)
+        for day, rows in BY_DAY:
+            self.assertTrue(low <= len(rows) <= high, (day, len(rows)))
+
+    def test_average_hits_the_target(self):
+        average = len(CALLS) / len(BY_DAY)
+        self.assertLess(abs(average - DAILY) / DAILY, 0.05)
+
+    def test_weekends_follow_the_day_of_week_profile(self):
+        quiet_weekends = dataclasses.replace(PROFILE, dow_factor=[1, 1, 1, 1, 1, 0.5, 0.2])
+        counts = [
+            (day, len(gen_pseudo.latest_versions(rows)))
+            for day, rows in gen_pseudo.generate(quiet_weekends, WINDOW, daily_mean=DAILY)
+        ]
+        weekday = [n for day, n in counts if day.weekday() < 5]
+        weekend = [n for day, n in counts if day.weekday() >= 5]
+        self.assertLess(statistics.mean(weekend), statistics.mean(weekday) * 0.4)
+
+    def test_days_vary(self):
+        counts = [len(rows) for _, rows in BY_DAY]
+        self.assertGreater(statistics.pstdev(counts) / statistics.mean(counts), 0.1)
+
+    def test_quarter_end_is_busier_than_mid_quarter(self):
+        quarter_end = [
+            len(rows) for day, rows in BY_DAY if day.month in gen_pseudo.QUARTER_END_MONTHS and day.day >= 25
+        ]
+        mid_quarter = [
+            len(rows) for day, rows in BY_DAY if day.month in gen_pseudo.QUARTER_END_MONTHS and 10 <= day.day < 20
+        ]
+        self.assertGreater(statistics.mean(quarter_end), statistics.mean(mid_quarter) * 1.05)
+
+    def test_the_bounds_do_not_flatten_the_shape(self):
+        low, high = gen_pseudo.bounds(DAILY)
+        counts = [len(rows) for _, rows in BY_DAY]
+        near_cap = sum(1 for n in counts if n >= high * 0.95)
+        self.assertLess(near_cap / len(counts), 0.01)
+
+    def test_small_daily_means_still_hit_the_target(self):
+        for mean in (5, 20, 60):
+            low, high = gen_pseudo.bounds(mean)
+            self.assertLess(low, high)
+            rng = random.Random(1)
+            totals = [gen_pseudo.day_total(rng, mean, mean) for _ in range(2000)]
+            self.assertTrue(all(low <= n <= high for n in totals))
+            self.assertLess(abs(statistics.mean(totals) - mean) / mean, 0.1)
+
+    def test_daily_mean_must_be_positive(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            gen_pseudo.positive_int("0")
+        self.assertEqual(gen_pseudo.positive_int("5"), 5)
+
+    def test_peak_days_exceed_the_mean(self):
+        counts = [len(rows) for _, rows in BY_DAY]
+        self.assertGreater(max(counts), DAILY * 1.2)
+
+
+class Revisions(unittest.TestCase):
+    def versions(self):
+        grouped = {}
+        for r in RAW:
+            grouped.setdefault(r["call_id"], []).append(r)
+        return grouped
+
+    def test_versions_keep_the_call_fixed(self):
+        fixed = (
+            "started_at",
+            "ended_at",
+            "duration_seconds",
+            "tracking_number",
+            "campaign_id",
+            "location_id",
+            "agent_id",
+            "caller_number_hash",
+            "answered",
+        )
+        for call_id, rows in self.versions().items():
+            first = min(rows, key=lambda r: r["updated_at"])
+            for other in rows:
+                for field in fixed:
+                    self.assertEqual(other[field], first[field], (call_id, field))
+
+    def test_a_blank_outcome_is_only_ever_filled_in(self):
+        for call_id, rows in self.versions().items():
+            ordered = sorted(rows, key=lambda r: r["updated_at"])
+            for earlier, later in zip(ordered, ordered[1:], strict=False):
+                if earlier["outcome"]:
+                    self.assertEqual(later["outcome"], earlier["outcome"], call_id)
+                if earlier["revenue_usd"]:
+                    self.assertEqual(later["revenue_usd"], earlier["revenue_usd"], call_id)
+
+    def test_revisions_come_hours_after_the_previous_version(self):
+        for rows in self.versions().values():
+            ordered = sorted(rows, key=lambda r: r["updated_at"])
+            for earlier, later in zip(ordered, ordered[1:], strict=False):
+                gap = gen_pseudo.parse_stamp(later["updated_at"]) - gen_pseudo.parse_stamp(earlier["updated_at"])
+                self.assertGreaterEqual(gap.total_seconds(), 2 * 3600)
+                self.assertLessEqual(gap.total_seconds(), 72 * 3600)
+
+    def test_error_rates_match_the_real_data(self):
+        calls = len(CALLS)
+        revised = sum(1 for rows in self.versions().values() if len(rows) > 1)
+        self.assertLess(abs(revised / calls - 0.079), 0.02)
+        answered = [r for r in CALLS if r["answered"] == "true"]
+        unfilled = sum(1 for r in answered if not r["outcome"])
+        self.assertLess(abs(unfilled / len(answered) - 0.0104), 0.008)
+
+    def test_pseudo_rows_name_their_own_source_file(self):
+        self.assertTrue(all(r["source_file"] == "pseudo/calls.csv" for r in RAW))
+
+    def test_blank_first_versions_exist(self):
+        self.assertTrue(any(r["answered"] == "true" and not r["outcome"] for r in RAW))
 
 
 class Phasing(unittest.TestCase):

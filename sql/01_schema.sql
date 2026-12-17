@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS raw.calls (
     loaded_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE raw.calls ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS raw.campaigns (
     row_id bigint GENERATED ALWAYS AS IDENTITY,
     campaign_id text,
