@@ -73,7 +73,7 @@ function readFilters(): Filters {
     sources: p.getAll("source").filter((s) => SOURCE_ID_PATTERN.test(s)),
     locations: p.getAll("location").filter((l) => SOURCE_ID_PATTERN.test(l)),
     outcomes: p.getAll("outcome").filter((o): o is Outcome => (OUTCOMES as readonly string[]).includes(o)),
-    pseudo: p.get("pseudo") === "1",
+    pseudo: p.get("pseudo") !== "0",
   };
 }
 
@@ -88,7 +88,7 @@ function writeFilters(f: Filters, granularity: Granularity, tab: Tab) {
   f.sources.forEach((s) => p.append("source", s));
   f.locations.forEach((l) => p.append("location", l));
   f.outcomes.forEach((o) => p.append("outcome", o));
-  if (f.pseudo) p.set("pseudo", "1");
+  if (!f.pseudo) p.set("pseudo", "0");
   p.set("view", granularity);
   if (tab !== "dashboard") p.set("tab", tab);
   window.history.replaceState(null, "", `?${p.toString()}`);

@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException, Query
 
+from . import calls_meta
 from .db import cursor, one
 
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
@@ -29,10 +30,14 @@ class Filters:
 
 def latest_call_time(include_pseudo: bool) -> datetime:
     with cursor() as cur:
-        cur.execute(
-            "SELECT max(started_at) AS latest FROM calls WHERE %(all)s OR NOT is_pseudo", {"all": include_pseudo}
-        )
-        latest = one(cur)["latest"]
+        stored = calls_meta.stored(cur)
+        if stored is not None:
+            latest = stored["last_call" if include_pseudo else "last_real"]
+        else:
+            cur.execute(
+                "SELECT max(started_at) AS latest FROM calls WHERE %(all)s OR NOT is_pseudo", {"all": include_pseudo}
+            )
+            latest = one(cur)["latest"]
     if latest is None:
         raise HTTPException(status_code=404, detail="no calls loaded")
     return latest
