@@ -72,6 +72,12 @@ SELECT pg_temp.record_step('admin update');
 UPDATE calls SET agent_id = agent_id WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id LIMIT 100);
 SELECT pg_temp.record_step('no-op update');
 
+SET LOCAL invo.rollup_rebuild = on;
+UPDATE calls_meta SET real_calls = 0, pseudo_calls = 0;
+SET LOCAL invo.rollup_rebuild = off;
+DELETE FROM calls WHERE call_id = (SELECT call_id FROM calls ORDER BY call_id LIMIT 1);
+SELECT pg_temp.record_step('delete after calls_meta drift');
+
 UPDATE calls SET is_pseudo = NOT is_pseudo WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id DESC LIMIT 40);
 SELECT pg_temp.record_step('pseudo flag flip');
 

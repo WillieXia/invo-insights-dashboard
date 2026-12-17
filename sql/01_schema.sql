@@ -279,7 +279,9 @@ BEGIN
     new_pseudo := m.pseudo_calls + d.pseudo_calls;
     IF new_real < 0 OR new_pseudo < 0 OR m.unattributed_real_calls + d.unattributed_real < 0
        OR m.unattributed_pseudo_calls + d.unattributed_pseudo < 0 THEN
-        RAISE EXCEPTION 'calls_meta no longer matches calls; rebuild it with sql/02_rollup.sql';
+        RAISE WARNING 'calls_meta no longer matched calls; recomputed it from calls';
+        PERFORM calls_meta_recompute();
+        RETURN NULL;
     END IF;
 
     IF new_real = 0 THEN
