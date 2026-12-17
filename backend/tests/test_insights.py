@@ -94,3 +94,18 @@ def test_follow_up_windows_exclude_calls_too_recent_to_have_a_full_week(client, 
 def test_open_leads_never_exceed_qualified_calls(insights):
     for source in insights["sources"]:
         assert 0 <= source["open_leads"] <= source["qualified_leads"]
+
+
+def test_open_leads_count_each_caller_once(insights):
+    with cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(DISTINCT q.caller_number_hash) AS n FROM calls q
+            WHERE NOT q.is_pseudo AND q.outcome = 'qualified_lead'
+              AND NOT EXISTS (
+                SELECT 1 FROM calls b WHERE b.caller_number_hash = q.caller_number_hash
+                AND b.outcome = 'booked' AND b.started_at >= q.started_at AND NOT b.is_pseudo)
+            """
+        )
+        callers = one(cur)["n"]
+    assert sum(s["open_leads"] for s in insights["sources"]) <= callers

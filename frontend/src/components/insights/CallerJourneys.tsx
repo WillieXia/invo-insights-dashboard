@@ -40,7 +40,7 @@ export function MissedRecovery({ data }: { data: Followup | null }) {
       }
       loading={data === null}
       empty={total === 0}
-      emptyText="No missed calls in this range (an outcome filter may exclude them)."
+      emptyText="No missed calls with a full 7 days of follow-up in this range (an outcome filter, or a range ending within the last week, can leave none)."
     >
       {data && (
         <StageBars
@@ -66,7 +66,7 @@ export function VoicemailFollowup({ data }: { data: Followup | null }) {
       takeaway={data && total ? `${pct(rate(data.booked_7d, total))} of voicemails turned into a booking within 7 days; ${pct(rate(total - data.callback_7d, total))} never called again.` : null}
       loading={data === null}
       empty={total === 0}
-      emptyText="No voicemails in this range (an outcome filter may exclude them)."
+      emptyText="No voicemails with a full 7 days of follow-up in this range (an outcome filter, or a range ending within the last week, can leave none)."
     >
       {data && (
         <StageBars

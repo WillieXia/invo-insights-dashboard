@@ -545,20 +545,25 @@ def get_insights(f: Filters) -> dict:
             sql.SQL(
                 "WITH f AS ({filtered}), x AS (SELECT f.*, f.outcome = 'qualified_lead' AND NOT EXISTS ("
                 "SELECT 1 FROM calls b WHERE b.caller_number_hash = f.caller_number_hash AND b.outcome = 'booked' "
-                "AND b.started_at >= f.started_at AND (%(incl)s OR NOT b.is_pseudo)) AS is_open FROM f) "
+                "AND b.started_at >= f.started_at AND (%(incl)s OR NOT b.is_pseudo)) AS is_open FROM f), "
+                "y AS (SELECT x.*, CASE WHEN is_open THEN row_number() OVER ("
+                "PARTITION BY is_open, COALESCE(caller_number_hash, call_id) "
+                "ORDER BY started_at DESC, call_id) END AS rn "
+                "FROM x) "
                 "SELECT source_id, source, count(*) AS calls, "
                 "count(*) FILTER (WHERE answered) AS answered, count(*) FILTER (WHERE outcome = 'booked') AS booked, "
                 "count(*) FILTER (WHERE outcome = 'qualified_lead') AS qualified_leads, "
-                "count(DISTINCT caller_number_hash) FILTER (WHERE is_open) AS open_leads, "
-                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM x GROUP BY 1, 2 ORDER BY 3 DESC"
+                "count(*) FILTER (WHERE is_open AND rn = 1) AS open_leads, "
+                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM y GROUP BY 1, 2 ORDER BY 3 DESC"
             ).format(filtered=filtered),
             params,
         )
         heatmap = _rows(
             cur,
             sql.SQL(
-                "WITH f AS ({filtered}) SELECT extract(isodow FROM started_at AT TIME ZONE timezone)::int AS weekday, "
-                "extract(hour FROM started_at AT TIME ZONE timezone)::int AS hour, count(*) AS calls, "
+                "WITH f AS ({filtered}) "
+                "SELECT extract(isodow FROM started_at AT TIME ZONE COALESCE(timezone, 'UTC'))::int AS weekday, "
+                "extract(hour FROM started_at AT TIME ZONE COALESCE(timezone, 'UTC'))::int AS hour, count(*) AS calls, "
                 "count(*) FILTER (WHERE answered) AS answered FROM f GROUP BY 1, 2 ORDER BY 1, 2"
             ).format(filtered=filtered),
             params,
