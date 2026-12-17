@@ -40,7 +40,8 @@ FROM c FULL JOIN d USING (day, is_pseudo)
 """
 
 
-DEFAULT_INTERVAL_SECONDS = 600.0
+DEFAULT_INTERVAL_SECONDS = 1800.0
+STATEMENT_TIMEOUT = "600s"
 
 
 def interval_seconds() -> float:
@@ -90,7 +91,7 @@ def run_once() -> State:
             with _lock:
                 _active = cur.connection
             try:
-                cur.execute("SET LOCAL statement_timeout = '120s'")
+                cur.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
                 cur.execute(RECONCILE_SQL)
                 rows = cur.fetchall()
             finally:

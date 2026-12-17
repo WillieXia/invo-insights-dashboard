@@ -473,7 +473,7 @@ def test_stop_cancels_a_running_reconciliation(monkeypatch, client):
 
 
 @pytest.mark.parametrize(
-    "raw,expected", [(None, 600.0), ("30", 30.0), ("abc", 600.0), ("0", 600.0), ("-5", 600.0), ("nan", 600.0)]
+    "raw,expected", [(None, 1800.0), ("30", 30.0), ("abc", 1800.0), ("0", 1800.0), ("-5", 1800.0), ("nan", 1800.0)]
 )
 def test_reconcile_interval_falls_back_on_bad_values(monkeypatch, raw, expected):
     if raw is None:
