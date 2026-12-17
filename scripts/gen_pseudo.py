@@ -32,6 +32,7 @@ REVISION_SECONDS = (2 * 3600, 72 * 3600)
 QUARTER_END_BOOST = 1.12
 QUARTER_END_MONTHS = frozenset({3, 6, 9, 12})
 PRICE_DRIFT_PER_YEAR = 0.04
+PSEUDO_SOURCE = "pseudo/calls.csv"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 MONTH_FACTOR = {
     1: 1.06,
@@ -65,6 +66,7 @@ CALL_FIELDS = [
     "agent_id",
     "updated_at",
     "is_pseudo",
+    "source_file",
 ]
 CAMPAIGN_FIELDS = ["campaign_id", "name", "channel", "daily_budget_usd", "is_pseudo"]
 LOCATION_FIELDS = ["location_id", "name", "timezone", "is_pseudo"]
@@ -572,6 +574,7 @@ def make_call(
         "agent_id": agent,
         "updated_at": stamp(updated),
         "is_pseudo": "true",
+        "source_file": PSEUDO_SOURCE,
     }
 
 

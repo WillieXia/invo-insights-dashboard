@@ -192,6 +192,9 @@ class Revisions(unittest.TestCase):
         unfilled = sum(1 for r in answered if not r["outcome"])
         self.assertLess(abs(unfilled / len(answered) - 0.0104), 0.008)
 
+    def test_pseudo_rows_name_their_own_source_file(self):
+        self.assertTrue(all(r["source_file"] == "pseudo/calls.csv" for r in RAW))
+
     def test_blank_first_versions_exist(self):
         self.assertTrue(any(r["answered"] == "true" and not r["outcome"] for r in RAW))
 
