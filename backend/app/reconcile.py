@@ -9,6 +9,8 @@ import psycopg
 
 from .db import cursor, describe
 
+SHUTDOWN_WAIT_SECONDS = 15
+
 log = logging.getLogger(__name__)
 
 GRAIN_HASH = (
@@ -54,6 +56,7 @@ _state = State()
 _lock = threading.Lock()
 _stop = threading.Event()
 _thread: threading.Thread | None = None
+_active: psycopg.Connection | None = None
 
 
 def snapshot() -> State:
@@ -61,18 +64,28 @@ def snapshot() -> State:
         return State(**_state.__dict__)
 
 
+def _public_error(error: BaseException) -> str:
+    return f"{type(error).__name__} (details in the server log)"
+
+
 def run_once() -> State:
+    global _active
     started = time.perf_counter()
     try:
         with cursor() as cur:
-            cur.execute("SET LOCAL statement_timeout = '120s'")
-            cur.execute(RECONCILE_SQL)
-            rows = cur.fetchall()
+            with _lock:
+                _active = cur.connection
+            try:
+                cur.execute("SET LOCAL statement_timeout = '120s'")
+                cur.execute(RECONCILE_SQL)
+                rows = cur.fetchall()
+            finally:
+                with _lock:
+                    _active = None
     except psycopg.Error as error:
-        message = describe(error)
         with _lock:
-            _state.error = message
-        log.warning("rollup reconciliation failed: %s", message)
+            _state.error = _public_error(error)
+        log.warning("rollup reconciliation failed: %s", describe(error))
         return snapshot()
     mismatched = frozenset((r["day"], r["is_pseudo"]) for r in rows if not r["matches"])
     with _lock:
@@ -108,7 +121,7 @@ def _loop(stop: threading.Event) -> None:
             run_once()
         except Exception as error:
             with _lock:
-                _state.error = f"{type(error).__name__}: {error}"
+                _state.error = _public_error(error)
             log.exception("rollup reconciliation crashed; retrying next interval")
         stop.wait(interval_seconds())
 
@@ -124,5 +137,14 @@ def start() -> None:
 
 def stop() -> None:
     _stop.set()
+    with _lock:
+        active = _active
+    if active is not None:
+        try:
+            active.cancel_safe(timeout=5)
+        except psycopg.Error as error:
+            log.warning("could not cancel the running reconciliation: %s", describe(error))
     if _thread is not None:
-        _thread.join(timeout=10)
+        _thread.join(timeout=SHUTDOWN_WAIT_SECONDS)
+        if _thread.is_alive():
+            log.warning("rollup reconciliation did not stop within %s s", SHUTDOWN_WAIT_SECONDS)

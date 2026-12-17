@@ -1,4 +1,5 @@
 import threading
+import time
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 
@@ -440,4 +441,31 @@ def test_reconciliation_survives_unexpected_errors(monkeypatch):
     monkeypatch.setattr(reconcile, "_state", reconcile.State())
     reconcile._loop(stop)
     assert calls == [1]
-    assert reconcile.snapshot().error == "RuntimeError: unexpected"
+    assert reconcile.snapshot().error == "RuntimeError (details in the server log)"
+
+
+def test_database_errors_are_not_shown_verbatim(monkeypatch, client):
+    monkeypatch.setattr(reconcile, "_state", reconcile.State())
+    monkeypatch.setattr(reconcile, "RECONCILE_SQL", "SELECT secret_column FROM no_such_table")
+    state = reconcile.run_once()
+    assert state.error == "UndefinedTable (details in the server log)"
+    assert "no_such_table" not in state.error
+
+
+def test_stop_cancels_a_running_reconciliation(monkeypatch, client):
+    monkeypatch.setattr(reconcile, "_state", reconcile.State())
+    monkeypatch.setattr(reconcile, "RECONCILE_SQL", "SELECT pg_sleep(60)")
+    runner = threading.Thread(target=reconcile.run_once)
+    runner.start()
+    deadline = time.monotonic() + 5
+    while reconcile._active is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert reconcile._active is not None
+    monkeypatch.setattr(reconcile, "_stop", threading.Event())
+    monkeypatch.setattr(reconcile, "_thread", runner)
+    started = time.monotonic()
+    reconcile.stop()
+    assert not runner.is_alive()
+    assert time.monotonic() - started < 10
+    assert reconcile.snapshot().error == "QueryCanceled (details in the server log)"
+    assert reconcile._active is None
