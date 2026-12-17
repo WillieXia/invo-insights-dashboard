@@ -160,8 +160,8 @@ export function OfficeMap({ data, valid, busy }: { data: OfficeMetrics[] | null;
         <div className="office-layout">
           <div className="office-map" onPointerLeave={() => setActive(null)}>
             <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="group" aria-label="Offices on a US map">
-              <path d={shapes.nation} className="map-nation" aria-hidden="true" />
-              <path d={shapes.states} className="map-states" aria-hidden="true" />
+              <path d={shapes.nation} className="map-nation" />
+              <path d={shapes.states} className="map-states" />
               {pins.map((p) => (
                 <g
                   key={p.office.location_id}
