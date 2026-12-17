@@ -629,36 +629,7 @@ def _rows(cur, query, params: dict) -> list[dict]:
 
 
 LATEST_CALL = sql.SQL("(SELECT max(started_at) FROM calls WHERE (%(incl)s OR NOT is_pseudo))")
-
-
-def _followup(cur, outcome: str, params: dict, filtered: sql.Composable) -> dict:
-    row = one(
-        _run(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}), t AS ("
-                "SELECT f.call_id, "
-                "bool_or(n.started_at <= f.started_at + interval '24 hours') AS back24, "
-                "bool_or(n.call_id IS NOT NULL) AS back7, "
-                "bool_or(n.outcome = 'booked') AS booked7 "
-                "FROM f LEFT JOIN calls n ON n.caller_number_hash = f.caller_number_hash "
-                "AND n.started_at > f.started_at AND n.started_at <= f.started_at + make_interval(days => %(follow)s) "
-                "AND (%(incl)s OR NOT n.is_pseudo) "
-                "WHERE f.outcome = %(origin)s AND f.started_at <= {horizon} - make_interval(days => %(follow)s) "
-                "GROUP BY f.call_id) "
-                "SELECT count(*) AS total, count(*) FILTER (WHERE back24) AS callback_24h, "
-                "count(*) FILTER (WHERE back7) AS callback_7d, count(*) FILTER (WHERE booked7) AS booked_7d FROM t"
-            ).format(filtered=filtered, horizon=LATEST_CALL),
-            {**params, "origin": outcome},
-        )
-    )
-    return dict(row)
-
-
-JOURNEY_JOIN = sql.SQL(
-    "JOIN call_journey j ON j.include_pseudo = %(incl)s AND j.started_at = f.started_at AND j.call_id = f.call_id "
-    "AND j.started_at >= %(start)s AND j.started_at < %(end)s"
-)
+FOLLOW_UP_WINDOW = sql.SQL("f.started_at <= {} - make_interval(days => %(follow)s)").format(LATEST_CALL)
 JOURNEY_READY = "SELECT EXISTS (SELECT 1 FROM call_journey_state WHERE follow_up_days = %(follow)s) AS ok"
 
 
@@ -670,52 +641,59 @@ def _journey_ready(cur, params: dict) -> bool:
     return bool(one(cur)["ok"])
 
 
-def _followup_fast(cur, outcome: str, params: dict, filtered: sql.Composable) -> dict:
-    row = one(
-        _run(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}) SELECT count(*) AS total, "
-                "count(*) FILTER (WHERE j.callback_24h) AS callback_24h, "
-                "count(*) FILTER (WHERE j.callback_7d) AS callback_7d, "
-                "count(*) FILTER (WHERE j.booked_7d) AS booked_7d "
-                "FROM f {join} WHERE f.outcome = %(origin)s "
-                "AND f.started_at <= {horizon} - make_interval(days => %(follow)s)"
-            ).format(filtered=filtered, join=JOURNEY_JOIN, horizon=LATEST_CALL),
-            {**params, "origin": outcome},
-        )
-    )
-    return dict(row)
+JOURNEY_CTE = sql.SQL(
+    "fj AS MATERIALIZED (SELECT f.*, j.is_returning AS j_returning, j.booked_later AS j_booked_later, "
+    "j.callback_24h AS j_callback_24h, j.callback_7d AS j_callback_7d, j.booked_7d AS j_booked_7d, "
+    "j.first_booking AS j_first_booking, j.calls_to_book AS j_calls_to_book, j.days_to_book AS j_days_to_book "
+    "FROM f JOIN call_journey j ON j.include_pseudo = %(incl)s AND j.started_at = f.started_at "
+    "AND j.call_id = f.call_id AND j.started_at >= %(start)s AND j.started_at < %(end)s)"
+)
 
 
-def _run(cur, query, params: dict):
-    cur.execute(query, params)
-    return cur
+def _followup_scan(outcome: str) -> sql.Composable:
+    return sql.SQL(
+        "SELECT count(*) AS total, count(*) FILTER (WHERE back24) AS callback_24h, "
+        "count(*) FILTER (WHERE back7) AS callback_7d, count(*) FILTER (WHERE booked7) AS booked_7d FROM ("
+        "SELECT f.call_id, "
+        "bool_or(n.started_at <= f.started_at + interval '24 hours') AS back24, "
+        "bool_or(n.call_id IS NOT NULL) AS back7, "
+        "bool_or(n.outcome = 'booked') AS booked7 "
+        "FROM f LEFT JOIN calls n ON n.caller_number_hash = f.caller_number_hash "
+        "AND n.started_at > f.started_at AND n.started_at <= f.started_at + make_interval(days => %(follow)s) "
+        "AND (%(incl)s OR NOT n.is_pseudo) "
+        "WHERE f.outcome = {origin} AND {window} GROUP BY f.call_id) t"
+    ).format(origin=sql.Literal(outcome), window=FOLLOW_UP_WINDOW)
 
 
-JOURNEYS = sql.SQL(
-    "WITH f AS ({filtered}), first_booking AS ("
-    "SELECT DISTINCT ON (c.caller_number_hash) c.caller_number_hash, c.call_id FROM calls c "
-    "WHERE c.outcome = 'booked' AND (%(incl)s OR NOT c.is_pseudo) "
-    "AND c.caller_number_hash IN (SELECT caller_number_hash FROM f WHERE outcome = 'booked') "
-    "ORDER BY c.caller_number_hash, c.started_at, c.call_id), "
-    "booked AS ("
-    "SELECT f.caller_number_hash, f.started_at "
-    "FROM f JOIN first_booking fb ON fb.call_id = f.call_id), "
-    "j AS ("
+def _followup_journey(outcome: str) -> sql.Composable:
+    return sql.SQL(
+        "SELECT count(*) AS total, count(*) FILTER (WHERE f.j_callback_24h) AS callback_24h, "
+        "count(*) FILTER (WHERE f.j_callback_7d) AS callback_7d, "
+        "count(*) FILTER (WHERE f.j_booked_7d) AS booked_7d "
+        "FROM fj f WHERE f.outcome = {origin} AND {window}"
+    ).format(origin=sql.Literal(outcome), window=FOLLOW_UP_WINDOW)
+
+
+JOURNEY_BUCKETS = sql.SQL(
+    "SELECT calls, days, count(*) AS count FROM (SELECT least(calls_to_book, 5)::int AS calls, "
+    "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS days FROM ({source}) x) t "
+    "GROUP BY GROUPING SETS ((calls), (days))"
+)
+JOURNEYS_SCAN = sql.SQL(
+    "SELECT calls_to_book, floor(extract(epoch FROM booked_at - first_at) / 86400)::int AS d FROM ("
     "SELECT b.caller_number_hash, b.started_at AS booked_at, "
     "count(a.call_id) FILTER (WHERE a.started_at <= b.started_at) AS calls_to_book, "
     "min(a.started_at) AS first_at "
-    "FROM booked b JOIN calls a ON a.caller_number_hash = b.caller_number_hash AND (%(incl)s OR NOT a.is_pseudo) "
-    "GROUP BY b.caller_number_hash, b.started_at), "
-    "t AS (SELECT least(calls_to_book, 5)::int AS calls, "
-    "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS days "
-    "FROM (SELECT calls_to_book, floor(extract(epoch FROM booked_at - first_at) / 86400)::int AS d FROM j) x)"
+    "FROM (SELECT f.caller_number_hash, f.started_at FROM f JOIN ("
+    "SELECT DISTINCT ON (c.caller_number_hash) c.caller_number_hash, c.call_id FROM calls c "
+    "WHERE c.outcome = 'booked' AND (%(incl)s OR NOT c.is_pseudo) "
+    "AND c.caller_number_hash IN (SELECT caller_number_hash FROM f WHERE outcome = 'booked') "
+    "ORDER BY c.caller_number_hash, c.started_at, c.call_id) fb ON fb.call_id = f.call_id) b "
+    "JOIN calls a ON a.caller_number_hash = b.caller_number_hash AND (%(incl)s OR NOT a.is_pseudo) "
+    "GROUP BY b.caller_number_hash, b.started_at) j"
 )
 JOURNEYS_FAST = sql.SQL(
-    "WITH f AS ({filtered}), t AS (SELECT least(calls_to_book, 5)::int AS calls, "
-    "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS days "
-    "FROM (SELECT j.calls_to_book, j.days_to_book AS d FROM f {join} WHERE j.first_booking) x)"
+    "SELECT f.j_calls_to_book AS calls_to_book, f.j_days_to_book AS d FROM fj f WHERE f.j_first_booking"
 )
 OPEN_LEAD = sql.SQL(
     "f.outcome = 'qualified_lead' AND NOT EXISTS ("
@@ -728,6 +706,115 @@ RETURNING = sql.SQL(
 )
 
 
+def _json_rows(query: sql.Composable, order: str) -> sql.Composable:
+    return sql.SQL("(SELECT COALESCE(json_agg(x ORDER BY {order}), '[]'::json) FROM ({query}) x)").format(
+        order=sql.SQL(order), query=query
+    )
+
+
+def _json_row(query: sql.Composable) -> sql.Composable:
+    return sql.SQL("(SELECT row_to_json(x) FROM ({query}) x)").format(query=query)
+
+
+def _insights_query(filtered: sql.Composable, fast: bool) -> sql.Composable:
+    joined = sql.SQL("fj") if fast else sql.SQL("f")
+    open_lead = sql.SQL("f.outcome = 'qualified_lead' AND NOT f.j_booked_later") if fast else OPEN_LEAD
+    returning = sql.SQL("f.j_returning") if fast else RETURNING
+    followup = _followup_journey if fast else _followup_scan
+    journeys = JOURNEYS_FAST if fast else JOURNEYS_SCAN
+    edges = sql.SQL(" ").join(
+        sql.SQL("WHEN duration_seconds < {} THEN {}").format(sql.Literal(edge), sql.Literal(i))
+        for i, edge in enumerate(DURATION_BANDS)
+    )
+    sections = {
+        "duration": _json_rows(
+            sql.SQL(
+                "SELECT outcome, count(*) AS calls, avg(duration_seconds)::float8 AS mean, "
+                "percentile_cont(0.1) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p10, "
+                "percentile_cont(0.25) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p25, "
+                "percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p50, "
+                "percentile_cont(0.75) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p75, "
+                "percentile_cont(0.9) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p90 "
+                "FROM f GROUP BY 1"
+            ),
+            "outcome",
+        ),
+        "duration_bands": _json_rows(
+            sql.SQL(
+                "SELECT CASE {edges} ELSE {last} END AS band, count(*) AS calls, "
+                "count(*) FILTER (WHERE outcome = 'booked') AS booked FROM f WHERE answered GROUP BY 1"
+            ).format(edges=edges, last=sql.Literal(len(DURATION_BANDS))),
+            "band",
+        ),
+        "sources": _json_rows(
+            sql.SQL(
+                "SELECT s.source_id, s.source, s.calls, s.answered, s.booked, s.qualified_leads, "
+                "COALESCE(oc.open_leads, 0) AS open_leads, s.revenue FROM ("
+                "SELECT source_id, source, count(*) AS calls, "
+                "count(*) FILTER (WHERE answered) AS answered, count(*) FILTER (WHERE outcome = 'booked') AS booked, "
+                "count(*) FILTER (WHERE outcome = 'qualified_lead') AS qualified_leads, "
+                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM f GROUP BY 1, 2) s "
+                "LEFT JOIN (SELECT source_id, count(*) AS open_leads FROM ("
+                "SELECT DISTINCT ON (COALESCE(f.caller_number_hash, f.call_id)) f.source_id FROM {joined} f "
+                "WHERE {open_lead} ORDER BY COALESCE(f.caller_number_hash, f.call_id), f.started_at DESC, f.call_id"
+                ") o GROUP BY 1) oc USING (source_id)"
+            ).format(joined=joined, open_lead=open_lead),
+            "calls DESC, source_id",
+        ),
+        "heatmap": _json_rows(
+            sql.SQL(
+                "SELECT extract(isodow FROM started_at AT TIME ZONE COALESCE(timezone, 'UTC'))::int AS weekday, "
+                "extract(hour FROM started_at AT TIME ZONE COALESCE(timezone, 'UTC'))::int AS hour, count(*) AS calls, "
+                "count(*) FILTER (WHERE answered) AS answered FROM f GROUP BY 1, 2"
+            ),
+            "weekday, hour",
+        ),
+        "missed": _json_row(followup("missed")),
+        "voicemail": _json_row(followup("voicemail")),
+        "journeys": _json_rows(JOURNEY_BUCKETS.format(source=journeys), "calls, days"),
+        "segments": _json_rows(
+            sql.SQL(
+                "SELECT is_returning, count(*) AS calls, count(*) FILTER (WHERE outcome = 'booked') AS booked, "
+                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue "
+                "FROM (SELECT f.*, {returning} AS is_returning FROM {joined} f WHERE f.answered) t GROUP BY 1"
+            ).format(returning=returning, joined=joined),
+            "is_returning",
+        ),
+        "value_bins": _json_rows(
+            sql.SQL(
+                "SELECT least(floor(revenue_usd / {w}), 10)::int AS key, count(*) AS count "
+                "FROM f WHERE outcome = 'booked' AND revenue_usd IS NOT NULL GROUP BY 1"
+            ).format(w=sql.Literal(VALUE_BIN)),
+            "key",
+        ),
+        "value_stats": _json_row(
+            sql.SQL(
+                "SELECT count(*) AS bookings, COALESCE(avg(revenue_usd), 0)::float8 AS mean, "
+                "COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY revenue_usd), 0)::float8 AS median "
+                "FROM f WHERE outcome = 'booked' AND revenue_usd IS NOT NULL"
+            )
+        ),
+        "agents": _json_rows(
+            sql.SQL(
+                "SELECT f.agent_id, count(*) AS calls, count(*) FILTER (WHERE f.outcome = 'booked') AS booked, "
+                "COALESCE(sum(f.revenue_usd), 0)::float8 AS revenue, sum(sr.rate)::float8 AS expected_booked, "
+                "percentile_cont(0.5) WITHIN GROUP (ORDER BY f.duration_seconds)::float8 AS median_duration "
+                "FROM f JOIN (SELECT source_id, count(*) FILTER (WHERE outcome = 'booked')::float8 / count(*) AS rate "
+                "FROM f WHERE answered GROUP BY 1) sr ON sr.source_id = f.source_id "
+                "WHERE f.answered AND f.agent_id IS NOT NULL GROUP BY 1"
+            ),
+            "agent_id",
+        ),
+    }
+    ctes = [sql.SQL("f AS MATERIALIZED ({})").format(filtered)]
+    if fast:
+        ctes.append(JOURNEY_CTE)
+    return sql.SQL("WITH {ctes} SELECT json_build_object({fields}) AS result").format(
+        ctes=sql.SQL(", ").join(ctes),
+        fields=sql.SQL(", ").join(sql.SQL("{}, {}").format(sql.Literal(k), v) for k, v in sections.items()),
+    )
+
+
 def get_insights(f: Filters) -> dict:
     where, params = _where(f)
     params["incl"] = f.include_pseudo
@@ -736,147 +823,18 @@ def get_insights(f: Filters) -> dict:
         outcome=OUTCOME_EXPR, source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, base=BASE, where=where
     )
     with cursor() as cur:
-        cur.execute("SET LOCAL statement_timeout = '20s'")
+        cur.execute("SET LOCAL statement_timeout = '90s'")
         fast = _journey_ready(cur, params)
-        join = JOURNEY_JOIN if fast else sql.SQL("")
-        open_lead = sql.SQL("f.outcome = 'qualified_lead' AND NOT j.booked_later") if fast else OPEN_LEAD
-        returning = sql.SQL("j.is_returning") if fast else RETURNING
-        followup = _followup_fast if fast else _followup
-        journey_sql = (
-            JOURNEYS_FAST.format(filtered=filtered, join=JOURNEY_JOIN) if fast else JOURNEYS.format(filtered=filtered)
-        )
-        duration = _rows(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}) SELECT outcome, count(*) AS calls, avg(duration_seconds)::float8 AS mean, "
-                "percentile_cont(0.1) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p10, "
-                "percentile_cont(0.25) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p25, "
-                "percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p50, "
-                "percentile_cont(0.75) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p75, "
-                "percentile_cont(0.9) WITHIN GROUP (ORDER BY duration_seconds)::float8 AS p90 "
-                "FROM f GROUP BY 1"
-            ).format(filtered=filtered),
-            params,
-        )
-        edges = sql.SQL(" ").join(
-            sql.SQL("WHEN duration_seconds < {} THEN {}").format(sql.Literal(edge), sql.Literal(i))
-            for i, edge in enumerate(DURATION_BANDS)
-        )
-        found = {
-            r["band"]: r
-            for r in _rows(
-                cur,
-                sql.SQL(
-                    "WITH f AS ({filtered}) SELECT CASE {edges} ELSE {last} END AS band, count(*) AS calls, "
-                    "count(*) FILTER (WHERE outcome = 'booked') AS booked FROM f WHERE answered GROUP BY 1"
-                ).format(filtered=filtered, edges=edges, last=sql.Literal(len(DURATION_BANDS))),
-                params,
-            )
-        }
-        bands = [found.get(i, {"band": i, "calls": 0, "booked": 0}) for i in range(len(DURATION_BANDS) + 1)]
-        sources = _rows(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}), o AS (SELECT DISTINCT ON (COALESCE(f.caller_number_hash, f.call_id)) "
-                "f.source_id FROM f {join} WHERE {open_lead} "
-                "ORDER BY COALESCE(f.caller_number_hash, f.call_id), f.started_at DESC, f.call_id), "
-                "oc AS (SELECT source_id, count(*) AS open_leads FROM o GROUP BY 1), "
-                "s AS (SELECT source_id, source, count(*) AS calls, "
-                "count(*) FILTER (WHERE answered) AS answered, count(*) FILTER (WHERE outcome = 'booked') AS booked, "
-                "count(*) FILTER (WHERE outcome = 'qualified_lead') AS qualified_leads, "
-                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue FROM f GROUP BY 1, 2) "
-                "SELECT s.source_id, s.source, s.calls, s.answered, s.booked, s.qualified_leads, "
-                "COALESCE(oc.open_leads, 0) AS open_leads, s.revenue "
-                "FROM s LEFT JOIN oc USING (source_id) ORDER BY s.calls DESC, s.source_id"
-            ).format(filtered=filtered, open_lead=open_lead, join=join),
-            params,
-        )
-        heatmap = _rows(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}) "
-                "SELECT extract(isodow FROM started_at AT TIME ZONE COALESCE(timezone, 'UTC'))::int AS weekday, "
-                "extract(hour FROM started_at AT TIME ZONE COALESCE(timezone, 'UTC'))::int AS hour, count(*) AS calls, "
-                "count(*) FILTER (WHERE answered) AS answered FROM f GROUP BY 1, 2 ORDER BY 1, 2"
-            ).format(filtered=filtered),
-            params,
-        )
-        missed = followup(cur, "missed", params, filtered)
-        voicemail = followup(cur, "voicemail", params, filtered)
-        journeys: dict[str, list[dict]] = {"calls": [], "days": []}
-        for row in _rows(
-            cur,
-            sql.SQL(
-                "{j} SELECT calls, days, count(*) AS count FROM t GROUP BY GROUPING SETS ((calls), (days)) "
-                "ORDER BY calls, days"
-            ).format(j=journey_sql),
-            params,
-        ):
-            kind, key = ("calls", row["calls"]) if row["calls"] is not None else ("days", row["days"])
-            journeys[kind].append({"key": key, "count": row["count"]})
-        calls_to_book = journeys["calls"]
-        days_to_book = journeys["days"]
-        segments = _rows(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}) SELECT is_returning, count(*) AS calls, "
-                "count(*) FILTER (WHERE outcome = 'booked') AS booked, "
-                "COALESCE(sum(revenue_usd), 0)::float8 AS revenue "
-                "FROM (SELECT f.*, {returning} AS is_returning FROM f {join} "
-                "WHERE f.answered) t GROUP BY 1 ORDER BY 1"
-            ).format(filtered=filtered, returning=returning, join=join),
-            params,
-        )
-        values = _rows(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}) SELECT least(floor(revenue_usd / {w}), 10)::int AS key, count(*) AS count "
-                "FROM f WHERE outcome = 'booked' AND revenue_usd IS NOT NULL GROUP BY 1 ORDER BY 1"
-            ).format(filtered=filtered, w=sql.Literal(VALUE_BIN)),
-            params,
-        )
-        value_stats = dict(
-            one(
-                _run(
-                    cur,
-                    sql.SQL(
-                        "WITH f AS ({filtered}) SELECT count(*) AS bookings, "
-                        "COALESCE(avg(revenue_usd), 0)::float8 AS mean, "
-                        "COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY revenue_usd), 0)::float8 AS median "
-                        "FROM f WHERE outcome = 'booked' AND revenue_usd IS NOT NULL"
-                    ).format(filtered=filtered),
-                    params,
-                )
-            )
-        )
-        agents = _rows(
-            cur,
-            sql.SQL(
-                "WITH f AS ({filtered}), sr AS (SELECT source_id, "
-                "count(*) FILTER (WHERE outcome = 'booked')::float8 / count(*) AS rate "
-                "FROM f WHERE answered GROUP BY 1) "
-                "SELECT f.agent_id, count(*) AS calls, count(*) FILTER (WHERE f.outcome = 'booked') AS booked, "
-                "COALESCE(sum(f.revenue_usd), 0)::float8 AS revenue, sum(sr.rate)::float8 AS expected_booked, "
-                "percentile_cont(0.5) WITHIN GROUP (ORDER BY f.duration_seconds)::float8 AS median_duration "
-                "FROM f JOIN sr ON sr.source_id = f.source_id WHERE f.answered AND f.agent_id IS NOT NULL "
-                "GROUP BY 1 ORDER BY 1"
-            ).format(filtered=filtered),
-            params,
-        )
-    return {
-        "duration": duration,
-        "duration_bands": bands,
-        "sources": sources,
-        "heatmap": heatmap,
-        "missed": missed,
-        "voicemail": voicemail,
-        "calls_to_book": calls_to_book,
-        "days_to_book": days_to_book,
-        "segments": segments,
-        "value_bins": values,
-        "value_stats": value_stats,
-        "agents": agents,
-    }
+        cur.execute(_insights_query(filtered, fast), params)
+        result = one(cur)["result"]
+    found = {r["band"]: r for r in result.pop("duration_bands")}
+    result["duration_bands"] = [
+        found.get(i, {"band": i, "calls": 0, "booked": 0}) for i in range(len(DURATION_BANDS) + 1)
+    ]
+    journeys = result.pop("journeys")
+    result["calls_to_book"] = [{"key": r["calls"], "count": r["count"]} for r in journeys if r["calls"] is not None]
+    result["days_to_book"] = [{"key": r["days"], "count": r["count"]} for r in journeys if r["calls"] is None]
+    return result
 
 
 def get_data_quality() -> dict:
