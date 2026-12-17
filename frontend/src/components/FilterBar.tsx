@@ -7,9 +7,9 @@ interface Props {
   options: LoadedOptions;
   filters: Filters;
   onChange: (next: Filters) => void;
-  granularity: Granularity;
-  hourlyAllowed: boolean;
-  onGranularityChange: (g: Granularity) => void;
+  granularity?: Granularity;
+  hourlyAllowed?: boolean;
+  onGranularityChange?: (g: Granularity) => void;
 }
 
 type PresetKey = Exclude<RangeKey, "custom">;
@@ -239,6 +239,7 @@ export function FilterBar({ options, filters, onChange, granularity, hourlyAllow
           </div>
         </div>
       </details>
+      {onGranularityChange && (
       <div className="segmented pill-segmented" role="group" aria-label="Chart granularity">
         <button
           type="button"
@@ -253,6 +254,7 @@ export function FilterBar({ options, filters, onChange, granularity, hourlyAllow
           Daily
         </button>
       </div>
+      )}
       {options.has_pseudo && (
         <label className="pill switch">
           <input

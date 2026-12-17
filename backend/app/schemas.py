@@ -191,6 +191,90 @@ class CallRow(BaseModel):
     is_pseudo: bool
 
 
+class DurationSpread(BaseModel):
+    outcome: Outcome
+    calls: int
+    mean: float
+    p10: float
+    p25: float
+    p50: float
+    p75: float
+    p90: float
+
+
+class DurationBand(BaseModel):
+    band: int
+    calls: int
+    booked: int
+
+
+class SourceQuality(BaseModel):
+    source_id: str
+    source: str
+    calls: int
+    answered: int
+    booked: int
+    qualified_leads: int
+    open_leads: int
+    revenue: float
+
+
+class HeatCell(BaseModel):
+    weekday: int
+    hour: int
+    calls: int
+    answered: int
+
+
+class Followup(BaseModel):
+    total: int
+    callback_24h: int
+    callback_7d: int
+    booked_7d: int
+
+
+class CountBucket(BaseModel):
+    key: int
+    count: int
+
+
+class CallerSegment(BaseModel):
+    is_returning: bool
+    calls: int
+    booked: int
+    revenue: float
+
+
+class ValueStats(BaseModel):
+    bookings: int
+    mean: float
+    median: float
+
+
+class AgentStat(BaseModel):
+    agent_id: str
+    calls: int
+    booked: int
+    revenue: float
+    expected_booked: float
+    median_duration: float
+
+
+class Insights(BaseModel):
+    duration: list[DurationSpread]
+    duration_bands: list[DurationBand]
+    sources: list[SourceQuality]
+    heatmap: list[HeatCell]
+    missed: Followup
+    voicemail: Followup
+    calls_to_book: list[CountBucket]
+    days_to_book: list[CountBucket]
+    segments: list[CallerSegment]
+    value_bins: list[CountBucket]
+    value_stats: ValueStats
+    agents: list[AgentStat]
+
+
 class QualityCheck(BaseModel):
     check_name: str
     label: str

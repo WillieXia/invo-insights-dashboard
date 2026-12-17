@@ -1,11 +1,12 @@
 import type {
   DataQuality,
+  Insights,
+  SourceHistoryPoint,
   HistoryPoint,
   FilterOptions,
   Filters,
   Granularity,
   OfficeMetrics,
-  SourceHistoryPoint,
   SourceOutcomes,
   Summary,
   VolumePoint,
@@ -77,6 +78,7 @@ export const api = {
     getJson<HistoryPoint[]>(`/api/history?${toParams(f, { granularity })}`, signal),
   sourceHistory: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<SourceHistoryPoint[]>(`/api/source-history?${toParams(f, { granularity })}`, signal),
+  insights: (f: Filters, signal?: AbortSignal) => getJson<Insights>(`/api/insights?${toParams(f)}`, signal),
   dataQuality: (signal?: AbortSignal) => getJson<DataQuality>("/api/data-quality", signal),
   offices: (f: Filters, signal?: AbortSignal) => getJson<OfficeMetrics[]>(`/api/offices?${toParams(f)}`, signal),
   volume: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
