@@ -83,7 +83,7 @@ def test_follow_up_windows_exclude_calls_too_recent_to_have_a_full_week(client, 
         cur.execute(
             """
             SELECT count(*) AS n FROM calls
-            WHERE NOT is_pseudo AND outcome = 'missed'
+            WHERE NOT is_pseudo AND COALESCE(outcome, CASE WHEN answered THEN 'unknown' ELSE 'missed' END) = 'missed'
               AND started_at <= (SELECT max(started_at) FROM calls WHERE NOT is_pseudo) - interval '7 days'
             """
         )
