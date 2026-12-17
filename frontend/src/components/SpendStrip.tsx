@@ -17,11 +17,25 @@ interface Props {
   history: HistoryPoint[] | null;
   granularity: Granularity;
   valid: Validity;
+  busy: boolean;
+  historyBusy: boolean;
 }
 
 const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : null);
 
-export function SpendStrip({ metrics, deltas, label, emptyText, filtered, officeShare, history, valid, granularity }: Props) {
+export function SpendStrip({
+  metrics,
+  deltas,
+  label,
+  emptyText,
+  filtered,
+  officeShare,
+  history,
+  valid,
+  granularity,
+  busy,
+  historyBusy,
+}: Props) {
   const unavailable = filtered ? "Clear the outcome filter" : "No paid calls";
   const delta = (key: SpendKey) => (deltas ? deltas[key] : undefined);
   const empty = (value: number | null) => (value === null ? "" : emptyText);
@@ -88,7 +102,15 @@ export function SpendStrip({ metrics, deltas, label, emptyText, filtered, office
           Estimated from campaign budgets · paid sources only · organic and unattributed calls carry no spend
         </span>
       </header>
-      <MetricStrip id="spend" tiles={tiles} label={label} history={history} granularity={granularity} />
+      <MetricStrip
+        id="spend"
+        tiles={tiles}
+        label={label}
+        history={history}
+        granularity={granularity}
+        busy={busy}
+        historyBusy={historyBusy}
+      />
     </section>
   );
 }

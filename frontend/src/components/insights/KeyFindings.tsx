@@ -1,6 +1,7 @@
 import { WEEKDAYS, formatHour, poolWorth, rate, weakestSlot } from "../../insights";
 import type { Insights } from "../../types";
 import { count, money, pct } from "./InsightCard";
+import { LoadingIndicator, busyClass, useBusy } from "../Loading";
 
 const SHARE = 0.25;
 
@@ -66,8 +67,10 @@ function tiles(data: Insights): Tile[] {
 
 export function KeyFindings({ data }: { data: Insights | null }) {
   const items = data ? tiles(data) : [];
+  const busy = useBusy();
   return (
-    <section className="key-findings" aria-label="Key findings">
+    <section className={busyClass("key-findings", busy)} aria-label="Key findings">
+      <LoadingIndicator busy={busy} />
       {data === null
         ? Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton finding-skeleton" />)
         : items.map((t) => (

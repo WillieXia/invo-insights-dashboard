@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Bar,
   CartesianGrid,
@@ -6,7 +6,6 @@ import {
   Legend,
   Line,
   ReferenceArea,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -16,13 +15,15 @@ import { formatBucket } from "../format";
 import { movingAverage, zoomSlice } from "../series";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
 import type { Granularity, SourceOutcomes, VolumePoint } from "../types";
+import { LoadingIndicator, busyClass } from "./Loading";
 import { OutcomesBySourceChart } from "./OutcomesBySource";
 
 interface Props {
   data: VolumePoint[] | null;
   granularity: Granularity;
-  realStart: string | null;
   sources: SourceOutcomes[] | null;
+  busy: boolean;
+  sourcesBusy: boolean;
 }
 
 type SeriesKey = "calls" | (typeof OUTCOMES)[number];
@@ -37,20 +38,9 @@ const BUCKET_MS: Record<Granularity, number> = { hour: 3_600_000, day: 86_400_00
 const count = new Intl.NumberFormat("en-US");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
-function boundaryBucket(data: VolumePoint[], granularity: Granularity, realStart: string | null): string | null {
-  if (!realStart) return null;
-  const at = Date.parse(realStart);
-  const hit = data.find((p) => {
-    const start = Date.parse(p.bucket);
-    return start <= at && at < start + BUCKET_MS[granularity];
-  });
-  return hit && hit.bucket !== data[0].bucket ? hit.bucket : null;
-}
-
-export function CallTrend({ data, granularity, realStart, sources }: Props) {
+export function CallTrend({ data, granularity, sources, busy, sourcesBusy }: Props) {
   const [view, setView] = useState<"time" | "source">("time");
   const [hidden, setHidden] = useState<Set<SeriesKey>>(new Set());
-  const boundary = data ? boundaryBucket(data, granularity, realStart) : null;
   const [zoom, setZoom] = useState<{ from: string; to: string } | null>(null);
   const [drag, setDrag] = useState<{ from: string; to: string } | null>(null);
   const [smooth, setSmooth] = useState(false);
@@ -62,9 +52,13 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
     window.addEventListener("hashchange", showSources);
     return () => window.removeEventListener("hashchange", showSources);
   }, []);
+  const [fillVersion, setFillVersion] = useState(0);
   useEffect(() => {
     setZoom(null);
     setDrag(null);
+  }, [data]);
+  useLayoutEffect(() => {
+    if (data && data.length > 0) setFillVersion((v) => v + 1);
   }, [data]);
   const all = data ?? [];
   const points = useMemo(() => {
@@ -103,7 +97,8 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
   );
 
   return (
-    <section className="card" id="trend" aria-label="Calls and outcomes">
+    <section className={busyClass("card", view === "time" ? busy : sourcesBusy)} id="trend" aria-label="Calls and outcomes">
+      <LoadingIndicator busy={view === "time" ? busy : sourcesBusy} />
       <header className="card-header">
         <h2>
           {view === "time" ? "Calls by outcome" : "Outcomes by source"}{" "}
@@ -153,6 +148,7 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
       ) : data.length === 0 ? (
         <p className="empty">No calls in this range.</p>
       ) : (
+        <div className="trend-plot" key={fillVersion}>
         <ResponsiveContainer width="100%" height={380}>
           <ComposedChart
             data={points}
@@ -216,15 +212,6 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
                 );
               }}
             />
-            {boundary && (
-              <ReferenceLine
-                yAxisId="count"
-                x={boundary}
-                stroke="#e11d48"
-                strokeDasharray="4 4"
-                label={{ value: "Real data starts", position: "insideTopLeft", fontSize: 12, fill: "#e11d48" }}
-              />
-            )}
             <Bar
               yAxisId="count"
               dataKey="calls"
@@ -240,6 +227,7 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
             )}
           </ComposedChart>
         </ResponsiveContainer>
+        </div>
       )}
         </>
       )}
