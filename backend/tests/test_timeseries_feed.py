@@ -100,7 +100,8 @@ def test_source_history_splits_each_bucket_by_source(client, truth):
     for granularity in ("day", "hour"):
         rows = client.get("/api/source-history", params={"granularity": granularity}).json()
         volume = client.get("/api/volume", params={"granularity": granularity}).json()
-        sources = client.get("/api/outcomes-by-source").json()
+        sources = {r["source_id"] for r in client.get("/api/outcomes-by-source").json() if r["total"] > 0}
+        assert {r["source_id"] for r in rows} == sources
         assert len(rows) == len(volume) * len(sources)
         for point in volume:
             same = [r for r in rows if r["bucket"] == point["bucket"]]
