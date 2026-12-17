@@ -490,15 +490,16 @@ JOURNEYS = sql.SQL(
     "WHERE c.outcome = 'booked' AND (%(incl)s OR NOT c.is_pseudo) "
     "ORDER BY c.caller_number_hash, c.started_at, c.call_id), "
     "booked AS ("
-    "SELECT f.caller_number_hash, f.started_at, f.source_id, f.source "
+    "SELECT f.caller_number_hash, f.started_at "
     "FROM f JOIN first_booking fb ON fb.call_id = f.call_id), "
     "j AS ("
-    "SELECT b.caller_number_hash, b.started_at AS booked_at, b.source_id AS booked_id, b.source AS booked_name, "
+    "SELECT b.caller_number_hash, b.started_at AS booked_at, "
     "count(a.call_id) FILTER (WHERE a.started_at <= b.started_at) AS calls_to_book, "
-    "min(a.started_at) AS first_at, "
-    "(array_agg(COALESCE(a.campaign_id, {unattributed}) ORDER BY a.started_at))[1] AS first_id "
+    "min(a.started_at) AS first_at "
     "FROM booked b JOIN calls a ON a.caller_number_hash = b.caller_number_hash AND (%(incl)s OR NOT a.is_pseudo) "
-    "GROUP BY b.caller_number_hash, b.started_at, b.source_id, b.source)"
+    "GROUP BY b.caller_number_hash, b.started_at), "
+    "t AS (SELECT least(calls_to_book, 5)::int AS calls, "
+    "floor(extract(epoch FROM booked_at - first_at) / 86400)::int AS d FROM j)"
 )
 
 
@@ -570,24 +571,20 @@ def get_insights(f: Filters) -> dict:
         )
         missed = _followup(cur, "missed", params, filtered)
         voicemail = _followup(cur, "voicemail", params, filtered)
-        journeys = JOURNEYS.format(filtered=filtered, unattributed=sql.Literal(UNATTRIBUTED_ID))
-        calls_to_book = _rows(
+        journeys: dict[str, list[dict]] = {"calls": [], "days": []}
+        for row in _rows(
             cur,
             sql.SQL(
-                "{j} SELECT least(calls_to_book, 5)::int AS key, count(*) AS count FROM j GROUP BY 1 ORDER BY 1"
-            ).format(j=journeys),
+                "{j} SELECT 'calls' AS kind, calls AS key, count(*) AS count FROM t GROUP BY 2 "
+                "UNION ALL SELECT 'days' AS kind, "
+                "CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS key, count(*) AS count "
+                "FROM t GROUP BY 2 ORDER BY 1, 2"
+            ).format(j=JOURNEYS.format(filtered=filtered)),
             params,
-        )
-        days_to_book = _rows(
-            cur,
-            sql.SQL(
-                "{j} SELECT CASE WHEN d <= 7 THEN d WHEN d <= 14 THEN 8 WHEN d <= 30 THEN 9 ELSE 10 END AS key, "
-                "count(*) AS count FROM ("
-                "SELECT floor(extract(epoch FROM booked_at - first_at) / 86400)::int AS d FROM j) t "
-                "GROUP BY 1 ORDER BY 1"
-            ).format(j=journeys),
-            params,
-        )
+        ):
+            journeys[row["kind"]].append({"key": row["key"], "count": row["count"]})
+        calls_to_book = journeys["calls"]
+        days_to_book = journeys["days"]
         segments = _rows(
             cur,
             sql.SQL(

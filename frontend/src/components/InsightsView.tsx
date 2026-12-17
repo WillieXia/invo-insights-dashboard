@@ -49,20 +49,22 @@ export function InsightsView({ filters, refreshTick }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!filters || !filters.from || !filters.to || key === null) return;
+    if (key === null) return;
+    const requested = JSON.parse(key) as Filters;
+    if (!requested.from || !requested.to) return;
     const controller = new AbortController();
     setError(null);
     api
-      .insights(filters, controller.signal)
+      .insights(requested, controller.signal)
       .then((data) => setLoaded({ key, data }))
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setError(e.message);
       });
     return () => controller.abort();
-  }, [key, filters, refreshTick]);
+  }, [key, refreshTick]);
 
-  const data = loaded && (loaded.key === key || error) ? loaded.data : null;
+  const data = loaded && loaded.key === key ? loaded.data : null;
   const hasOutcomeFilter = (filters?.outcomes.length ?? 0) > 0;
 
   return (
