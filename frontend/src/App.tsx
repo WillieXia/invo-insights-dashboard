@@ -5,6 +5,7 @@ import { CallTrend } from "./components/CallTrend";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 import { FilterBar, RANGE_LABELS, formatDay, resolveFilters } from "./components/FilterBar";
 import { FunnelStrip } from "./components/FunnelStrip";
+import type { SourceMetric } from "./components/SourceHistory";
 import { Hero } from "./components/Hero";
 import { OfficeMap } from "./components/OfficeMap";
 import { OutcomesBySource } from "./components/OutcomesBySource";
@@ -106,6 +107,8 @@ export default function App() {
   const [history, setHistory] = useState<{ key: string; points: HistoryPoint[] } | null>(null);
   const [sourceHistory, setSourceHistory] = useState<{ key: string; rows: SourceHistoryPoint[] } | null>(null);
   const [offices, setOffices] = useState<{ key: string; rows: OfficeMetrics[] } | null>(null);
+  const [funnelOpen, setFunnelOpen] = useState<SourceMetric | null>(null);
+  const funnelExpanded = funnelOpen !== null;
   const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -219,6 +222,14 @@ export default function App() {
         setHistory(null);
         setError(e.message);
       });
+    return () => controller.abort();
+  }, [settled, volumeGranularity]);
+
+  useEffect(() => {
+    if (!funnelExpanded || !settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
+    const { filters: current, windows: span } = settled;
+    const controller = new AbortController();
+    const key = JSON.stringify([current, volumeGranularity]);
     api
       .sourceHistory({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
       .then((rows) => setSourceHistory({ key, rows }))
@@ -228,7 +239,7 @@ export default function App() {
         setError(e.message);
       });
     return () => controller.abort();
-  }, [settled, volumeGranularity]);
+  }, [settled, volumeGranularity, funnelExpanded]);
 
   useEffect(() => {
     if (!requested || !requested.from || !requested.to) return;
@@ -406,6 +417,8 @@ export default function App() {
             emptyText={comparison?.emptyText ?? ""}
             history={sourceHistory && sourceHistory.key === historyKey ? sourceHistory.rows : null}
             granularity={volumeGranularity}
+            open={funnelOpen}
+            onOpen={setFunnelOpen}
           />
           <CallTrend
             data={volume}

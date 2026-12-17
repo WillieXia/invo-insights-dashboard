@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Delta, DeltaKey } from "../period";
 import type { Granularity, KpiSummary, SourceHistoryPoint } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
@@ -15,6 +14,8 @@ interface Props {
   emptyText: string;
   history: SourceHistoryPoint[] | null;
   granularity: Granularity;
+  open: SourceMetric | null;
+  onOpen: (key: SourceMetric | null) => void;
 }
 
 interface Step {
@@ -29,8 +30,7 @@ interface Step {
   goal?: boolean;
 }
 
-export function FunnelStrip({ summary, deltas, label, emptyText, history, granularity }: Props) {
-  const [open, setOpen] = useState<SourceMetric | null>(null);
+export function FunnelStrip({ summary, deltas, label, emptyText, history, granularity, open, onOpen }: Props) {
   const badge = (key: DeltaKey) => (
     <DeltaBadge delta={deltas ? deltas[key] : undefined} label={label} emptyText={emptyText} />
   );
@@ -110,7 +110,7 @@ export function FunnelStrip({ summary, deltas, label, emptyText, history, granul
               className="kpi-toggle"
               aria-expanded={open === s.key}
               aria-controls="funnel-history"
-              onClick={() => setOpen(open === s.key ? null : s.key)}
+              onClick={() => onOpen(open === s.key ? null : s.key)}
             >
               <span className="sr-only">
                 {open === s.key ? "Hide" : "Show"} {s.title} by source
@@ -146,7 +146,7 @@ export function FunnelStrip({ summary, deltas, label, emptyText, history, granul
           metric={current.key}
           rows={history}
           granularity={granularity}
-          onClose={() => setOpen(null)}
+          onClose={() => onOpen(null)}
         />
       )}
     </>
