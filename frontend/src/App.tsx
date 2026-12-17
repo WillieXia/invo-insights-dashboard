@@ -7,7 +7,7 @@ import { FunnelStrip } from "./components/FunnelStrip";
 import type { SourceMetric } from "./components/SourceTrend";
 import { InsightsView } from "./components/InsightsView";
 import { Hero } from "./components/Hero";
-import { OfficeTable } from "./components/OfficeTable";
+import { OfficeMap } from "./components/OfficeMap";
 import { ReturnBySource } from "./components/ReturnBySource";
 import { SpendStrip } from "./components/SpendStrip";
 import { POLL_BACKGROUND_MS, POLL_VISIBLE_MS, formatUtc, hintLabel, toneOf } from "./diagnostics";
@@ -545,7 +545,7 @@ export default function App() {
             historyBusy={historyBusy}
           />
           <ReturnBySource data={bySource} valid={valid} busy={sourcesBusy} />
-          <OfficeTable data={officeRows} valid={valid} busy={officesBusy} />
+          <OfficeMap data={officeRows} valid={valid} busy={officesBusy} />
         </main>
       )}
     </div>
