@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 440" width="1100" height="440" font-family="Arial, Helvetica, sans-serif"><title>Hourly batch loads</title><desc>Each hourly CSV is appended to raw.calls, changed calls are replaced, and every aggregate table is updated in the same transaction.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><rect width="1100" height="440" fill="#ffffff"/>
+<text x="30" y="40" font-size="22" font-weight="bold" fill="#1f2933">Hourly batch loads</text>
+<text x="30" y="62" font-size="13" fill="#6b7280">scripts/load.ps1 -Incoming: one transaction per file, work grows with the batch, not the table</text>
+<rect x="30" y="100" width="170" height="70" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="115" y="128" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">data/incoming/</text>
+<text x="115" y="148" font-size="11" fill="#4b5563" text-anchor="middle">calls_2026-11-01T14.csv</text>
+<line x1="200" y1="135" x2="258" y2="135" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="260" y="90" width="210" height="90" rx="8" fill="#e6f0fb" stroke="#3b82f6" stroke-width="2"/>
+<text x="365" y="116" font-size="14" font-weight="bold" fill="#1e3a8a" text-anchor="middle">raw (new)</text>
+<text x="365" y="136" font-size="11" fill="#1e3a8a" text-anchor="middle">raw.load_batches: skip if seen</text>
+<text x="365" y="152" font-size="11" fill="#1e3a8a" text-anchor="middle">append rows to raw.calls</text>
+<text x="365" y="168" font-size="11" fill="#1e3a8a" text-anchor="middle">lock calls against other writers</text>
+<line x1="470" y1="135" x2="528" y2="135" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="530" y="90" width="210" height="90" rx="8" fill="#e6f0fb" stroke="#3b82f6" stroke-width="2"/>
+<text x="635" y="116" font-size="14" font-weight="bold" fill="#1e3a8a" text-anchor="middle">calls</text>
+<text x="635" y="136" font-size="11" fill="#1e3a8a" text-anchor="middle">delete the batch's call_ids</text>
+<text x="635" y="152" font-size="11" fill="#1e3a8a" text-anchor="middle">re-insert newest raw version</text>
+<text x="635" y="168" font-size="11" fill="#1e3a8a" text-anchor="middle">late corrections still win</text>
+<line x1="740" y1="120" x2="828" y2="85" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="740" y1="135" x2="828" y2="175" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="740" y1="150" x2="828" y2="265" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="830" y="55" width="240" height="60" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="950" y="80" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle">calls_daily</text>
+<text x="950" y="99" font-size="11" fill="#4b5563" text-anchor="middle">existing triggers apply the delta</text>
+<rect x="830" y="145" width="240" height="70" rx="8" fill="#e6f0fb" stroke="#3b82f6" stroke-width="2"/>
+<text x="950" y="170" font-size="13" font-weight="bold" fill="#1e3a8a" text-anchor="middle">call_journey</text>
+<text x="950" y="189" font-size="11" fill="#1e3a8a" text-anchor="middle">recompute only the batch's callers</text>
+<text x="950" y="205" font-size="11" fill="#1e3a8a" text-anchor="middle">full rebuild if it was stale</text>
+<rect x="830" y="245" width="240" height="60" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="950" y="270" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle">load_audit</text>
+<text x="950" y="289" font-size="11" fill="#4b5563" text-anchor="middle">recomputed after the batch</text>
+<rect x="260" y="330" width="810" height="70" rx="8" fill="#fdf2e9" stroke="#b45309" stroke-width="1.5"/>
+<text x="665" y="358" font-size="13" font-weight="bold" fill="#7c2d12" text-anchor="middle">CI: scripts/ci/check_batches.ps1</text>
+<text x="665" y="378" font-size="11" fill="#7c2d12" text-anchor="middle">base file + 4 hourly batches (with a stale journey table in between) must equal one full reload: calls, calls_daily, call_journey, audit</text>
+</svg>

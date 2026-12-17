@@ -101,6 +101,7 @@ jobs:
             "PGDATABASE=$env:PGDATABASE", "PGPASSWORD=$env:PGPASSWORD",
             "PIPELINE_PASSWORD=$env:PIPELINE_PASSWORD"
           ) | Set-Content .env
+          ./scripts/ci/check_batches.ps1
           foreach ($run in 1..2) {
             ./scripts/load.ps1 -Pseudo -PseudoDailyCalls 300
             if ($LASTEXITCODE -ne 0) { exit 1 }

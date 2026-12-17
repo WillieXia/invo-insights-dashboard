@@ -1,6 +1,7 @@
 param(
     [switch]$Pseudo,
     [switch]$PseudoOnly,
+    [switch]$Incoming,
     [int]$PseudoDailyCalls = 10000
 )
 
@@ -42,14 +43,22 @@ if ($LASTEXITCODE -ne 0) { throw "pipeline login setup failed" }
 if (-not $env:PIPELINE_PASSWORD) { throw "Set PIPELINE_PASSWORD in .env and run ALTER ROLE pipeline_role PASSWORD '...' as an admin" }
 $env:PGUSER = if ($env:PIPELINE_USER) { $env:PIPELINE_USER } else { "pipeline_role" }
 $env:PGPASSWORD = $env:PIPELINE_PASSWORD
-if (-not $PseudoOnly) {
+if (-not $PseudoOnly -and -not $Incoming) {
     psql -v ON_ERROR_STOP=1 -f sql/02_load.sql
     if ($LASTEXITCODE -ne 0) { throw "load failed" }
 }
-if ($Pseudo -or $PseudoOnly) {
+if (($Pseudo -or $PseudoOnly) -and -not $Incoming) {
     & (Find-Python) scripts/gen_pseudo.py --daily-mean $PseudoDailyCalls
     if ($LASTEXITCODE -ne 0) { throw "pseudo data generation failed" }
     psql -v ON_ERROR_STOP=1 -f sql/02_load_pseudo.sql
     if ($LASTEXITCODE -ne 0) { throw "pseudo load failed" }
 }
+$batches = @(Get-ChildItem -Path (Join-Path $root "data/incoming") -Filter *.csv -File -ErrorAction SilentlyContinue | Sort-Object Name)
+foreach ($batch in $batches) {
+    $env:BATCH_FILE = $batch.Name
+    $run = Start-Process -FilePath psql -ArgumentList "-v", "ON_ERROR_STOP=1", "-q", "-f", "sql/02_load_batch.sql" `
+        -RedirectStandardInput $batch.FullName -WorkingDirectory $root -NoNewWindow -Wait -PassThru
+    if ($run.ExitCode -ne 0) { throw "batch load failed for $($batch.Name)" }
+}
+Remove-Item Env:BATCH_FILE -ErrorAction SilentlyContinue
 psql -c "SELECT (SELECT count(*) FROM raw.calls WHERE NOT is_pseudo) AS raw_calls, (SELECT count(*) FROM calls WHERE NOT is_pseudo) AS calls, (SELECT count(*) FROM calls WHERE is_pseudo) AS pseudo_calls, (SELECT count(*) FROM campaigns) AS campaigns, (SELECT count(*) FROM locations) AS locations"

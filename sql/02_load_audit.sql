@@ -13,8 +13,8 @@ INSERT INTO load_audit (check_name, position, label, severity, rows, total, deta
 SELECT v.check_name, v.position, v.label, v.severity, v.rows, v.total, v.detail
 FROM raw_stats r, loaded l,
 LATERAL (VALUES
-    ('raw_rows', 1, 'Rows read from calls.csv', 'info', r.raw_rows, r.raw_rows,
-        'Every row in the source file, before any clean-up'),
+    ('raw_rows', 1, 'Rows read from the call files', 'info', r.raw_rows, r.raw_rows,
+        'Every row in calls.csv and the hourly batch files, before any clean-up'),
     ('duplicate_rows', 2, 'Duplicate call rows dropped', 'warning', r.raw_rows - r.distinct_ids, r.raw_rows,
         'Same call_id appearing more than once; only the newest update is kept'),
     ('loaded_rows', 3, 'Calls loaded', 'info', l.n, r.raw_rows,

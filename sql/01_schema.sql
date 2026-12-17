@@ -219,6 +219,50 @@ CREATE TABLE IF NOT EXISTS call_journey_state (
     follow_up_days integer NOT NULL
 );
 
+CREATE OR REPLACE VIEW call_journey_source AS
+WITH scoped AS (
+    SELECT s.include_pseudo, c.call_id, c.caller_number_hash AS h, c.started_at AS t,
+           COALESCE(c.outcome = 'booked', false) AS booked
+    FROM (VALUES (false), (true)) s(include_pseudo)
+    JOIN calls c ON s.include_pseudo OR NOT c.is_pseudo
+), w AS (
+    SELECT include_pseudo, call_id, h, t, booked,
+           min(t) OVER caller AS first_at,
+           max(t) FILTER (WHERE booked) OVER caller AS last_booked,
+           count(*) OVER (caller_time RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS calls_upto,
+           count(*) OVER (caller_time RANGE BETWEEN CURRENT ROW AND CURRENT ROW) AS peers,
+           count(*) FILTER (WHERE booked) OVER (caller_time RANGE BETWEEN CURRENT ROW AND CURRENT ROW) AS booked_peers,
+           count(*) OVER (caller_time RANGE BETWEEN CURRENT ROW AND INTERVAL '24 hours' FOLLOWING) AS within_24h,
+           count(*) OVER (caller_time RANGE BETWEEN CURRENT ROW AND INTERVAL '7 days' FOLLOWING) AS within_7d,
+           count(*) FILTER (WHERE booked)
+               OVER (caller_time RANGE BETWEEN CURRENT ROW AND INTERVAL '7 days' FOLLOWING) AS booked_within_7d,
+           row_number() OVER (PARTITION BY include_pseudo, h, booked ORDER BY t, call_id) AS booking_rank
+    FROM scoped
+    WINDOW caller AS (PARTITION BY include_pseudo, h), caller_time AS (PARTITION BY include_pseudo, h ORDER BY t)
+)
+SELECT include_pseudo,
+       t AS started_at,
+       call_id,
+       h AS caller_number_hash,
+       h IS NOT NULL AND first_at < t AS is_returning,
+       h IS NOT NULL AND COALESCE(last_booked >= t, false) AS booked_later,
+       h IS NOT NULL AND within_24h > peers AS callback_24h,
+       h IS NOT NULL AND within_7d > peers AS callback_7d,
+       h IS NOT NULL AND booked_within_7d > booked_peers AS booked_7d,
+       h IS NOT NULL AND booked AND booking_rank = 1 AS first_booking,
+       CASE WHEN h IS NOT NULL AND booked AND booking_rank = 1 THEN calls_upto END AS calls_to_book,
+       CASE WHEN h IS NOT NULL AND booked AND booking_rank = 1
+            THEN floor(extract(epoch FROM t - first_at) / 86400)::int END AS days_to_book
+FROM w;
+
+CREATE TABLE IF NOT EXISTS raw.load_batches (
+    source_file text PRIMARY KEY,
+    rows integer NOT NULL,
+    loaded_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS raw_calls_real_call_id_idx ON raw.calls (call_id) WHERE NOT is_pseudo;
+
 CREATE OR REPLACE FUNCTION call_journey_stale() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$
 BEGIN
