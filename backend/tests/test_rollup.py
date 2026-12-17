@@ -84,7 +84,7 @@ def test_sources_and_offices_match_raw(monkeypatch, client, start, end, extra):
 
 
 @pytest.mark.parametrize("start,end", RANGES)
-@pytest.mark.parametrize("extra", FILTERS[:5])
+@pytest.mark.parametrize("extra", FILTERS)
 def test_daily_series_match_raw(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
     for fn in (queries.get_volume, queries.get_history, queries.get_source_history):
