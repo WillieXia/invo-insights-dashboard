@@ -109,3 +109,14 @@ def test_open_leads_count_each_caller_once(insights):
         )
         callers = one(cur)["n"]
     assert sum(s["open_leads"] for s in insights["sources"]) <= callers
+
+
+def test_every_call_has_a_caller_so_journeys_cannot_drop_unlinkable_bookings(insights):
+    with cursor() as cur:
+        cur.execute(
+            "SELECT is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'calls' AND column_name = 'caller_number_hash'"
+        )
+        assert one(cur)["is_nullable"] == "NO"
+        cur.execute("SELECT count(*) AS n FROM calls WHERE caller_number_hash IS NULL")
+        assert one(cur)["n"] == 0
