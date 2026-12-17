@@ -1,3 +1,4 @@
+import threading
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 
@@ -406,3 +407,19 @@ def test_diagnostics_report_a_missing_reconciliation(monkeypatch, client):
     assert status["ok"] is False
     assert "No recent full check" in status["message"]
     assert "timeout" in status["message"]
+
+
+def test_reconciliation_survives_unexpected_errors(monkeypatch):
+    stop = threading.Event()
+    calls = []
+
+    def boom():
+        calls.append(1)
+        stop.set()
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(reconcile, "run_once", boom)
+    monkeypatch.setattr(reconcile, "_state", reconcile.State())
+    reconcile._loop(stop)
+    assert calls == [1]
+    assert reconcile.snapshot().error == "RuntimeError: unexpected"

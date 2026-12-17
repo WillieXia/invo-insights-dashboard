@@ -11,18 +11,28 @@ from .db import cursor, describe
 
 log = logging.getLogger(__name__)
 
-RECONCILE_SQL = """
+GRAIN_HASH = (
+    "hashtextextended(concat_ws('|', COALESCE(campaign_id, '~'), location_id, COALESCE(outcome, '~'), "
+    "answered, COALESCE(agent_id, '~')), 0)::numeric"
+)
+RECONCILE_SQL = f"""
 WITH c AS (
     SELECT (started_at AT TIME ZONE 'UTC')::date AS day, is_pseudo, count(*) AS calls,
-           COALESCE(sum(revenue_usd), 0) AS revenue
+           COALESCE(sum(revenue_usd), 0) AS revenue,
+           sum({GRAIN_HASH}) AS grain,
+           COALESCE(sum({GRAIN_HASH} * revenue_usd), 0) AS grain_revenue
     FROM calls GROUP BY 1, 2
 ),
 d AS (
-    SELECT day, is_pseudo, sum(calls) AS calls, sum(revenue) AS revenue FROM calls_daily GROUP BY 1, 2
+    SELECT day, is_pseudo, sum(calls) AS calls, sum(revenue) AS revenue,
+           sum({GRAIN_HASH} * calls) AS grain,
+           sum({GRAIN_HASH} * revenue) AS grain_revenue
+    FROM calls_daily GROUP BY 1, 2
 )
 SELECT day, is_pseudo,
        COALESCE(c.calls, 0) AS calls, COALESCE(d.calls, 0) AS rolled,
-       c.calls IS NOT DISTINCT FROM d.calls AND c.revenue IS NOT DISTINCT FROM d.revenue AS matches
+       (c.calls, c.revenue, c.grain, c.grain_revenue)
+           IS NOT DISTINCT FROM (d.calls, d.revenue, d.grain, d.grain_revenue) AS matches
 FROM c FULL JOIN d USING (day, is_pseudo)
 """
 
@@ -92,10 +102,15 @@ def range_is_clean(start: datetime, end: datetime, include_pseudo: bool) -> bool
     return not any(first <= day <= last and (include_pseudo or not pseudo) for day, pseudo in state.mismatched)
 
 
-def _loop() -> None:
-    while not _stop.is_set():
-        run_once()
-        _stop.wait(interval_seconds())
+def _loop(stop: threading.Event) -> None:
+    while not stop.is_set():
+        try:
+            run_once()
+        except Exception as error:
+            with _lock:
+                _state.error = f"{type(error).__name__}: {error}"
+            log.exception("rollup reconciliation crashed; retrying next interval")
+        stop.wait(interval_seconds())
 
 
 def start() -> None:
@@ -103,7 +118,7 @@ def start() -> None:
     if _thread is not None and _thread.is_alive():
         return
     _stop.clear()
-    _thread = threading.Thread(target=_loop, name="rollup-reconcile", daemon=True)
+    _thread = threading.Thread(target=_loop, args=(_stop,), name="rollup-reconcile", daemon=True)
     _thread.start()
 
 
