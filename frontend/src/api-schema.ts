@@ -70,6 +70,7 @@ export interface Diagnostics {
   checked_at: string;
   started_at: string;
   database: DatabaseCheck;
+  rollup: RollupStatus;
   pool: PoolState;
   pool_history: PoolMinute[];
   pool_endpoints: EndpointUse[];
@@ -212,6 +213,15 @@ export interface QualityCheck {
 export interface QualityFlag {
   flag: string;
   rows: number;
+}
+
+export interface RollupStatus {
+  ok: boolean;
+  message: string;
+  reconciled_at: string | null;
+  days_checked: number;
+  mismatched_days: string[];
+  reconcile_error: string | null;
 }
 
 export interface SourceHistoryPoint {

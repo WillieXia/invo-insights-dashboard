@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
-from . import db, diagnostics, queries
+from . import db, diagnostics, queries, reconcile
 from .db import close_pool, open_pool
 from .filters import HOURLY_MAX_WINDOW, Filters, get_filters
 from .schemas import (
@@ -32,9 +32,11 @@ RETRY_AFTER_SECONDS = "2"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     open_pool()
+    reconcile.start()
     try:
         yield
     finally:
+        reconcile.stop()
         close_pool()
 
 
@@ -100,9 +102,18 @@ def diagnostics_report() -> dict:
     check = db.probe()
     events, counters = diagnostics.snapshot()
     now = datetime.now(UTC)
+    rollup = (
+        queries.get_rollup_status()
+        if check.ok
+        else {
+            **queries.reconciliation_fields(reconcile.snapshot()),
+            "ok": False,
+            "message": "Not checked: database unreachable.",
+        }
+    )
     if not check.ok:
         status = "down"
-    elif diagnostics.has_recent_events(events, now):
+    elif not rollup["ok"] or diagnostics.has_recent_events(events, now):
         status = "degraded"
     else:
         status = "ok"
@@ -121,6 +132,7 @@ def diagnostics_report() -> dict:
         "checked_at": now,
         "started_at": diagnostics.started_at,
         "database": {"ok": check.ok, "latency_ms": check.latency_ms, "error": check.error},
+        "rollup": rollup,
         "pool": db.pool_state(),
         "pool_history": history,
         "pool_endpoints": endpoints,

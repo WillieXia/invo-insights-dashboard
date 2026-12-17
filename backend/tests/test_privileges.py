@@ -53,3 +53,15 @@ def test_future_public_tables_are_readable_by_the_dashboard(client):
         "WHERE n.nspname = 'public' AND d.defaclobjtype = 'r' "
         "AND array_to_string(d.defaclacl, ',') LIKE '%%dashboard_role=r/%%')"
     )
+
+
+@pytest.mark.parametrize("privilege", ("INSERT", "UPDATE", "DELETE", "TRUNCATE"))
+def test_dashboard_can_only_read_the_rollup(client, privilege):
+    assert scalar("SELECT has_table_privilege('dashboard_role', 'public.calls_daily', 'SELECT')")
+    assert not scalar("SELECT has_table_privilege('dashboard_role', 'public.calls_daily', %s)", (privilege,))
+
+
+@pytest.mark.parametrize("privilege", ("INSERT", "UPDATE", "DELETE", "TRUNCATE"))
+def test_only_the_triggers_write_the_rollup(client, privilege):
+    assert scalar("SELECT has_table_privilege('pipeline_role', 'public.calls_daily', 'SELECT')")
+    assert not scalar("SELECT has_table_privilege('pipeline_role', 'public.calls_daily', %s)", (privilege,))

@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app import reconcile
 from app.db import close_pool, cursor, one
 from app.main import app
 
@@ -8,6 +9,7 @@ from app.main import app
 @pytest.fixture(scope="session")
 def client():
     with TestClient(app) as c:
+        reconcile.run_once()
         yield c
     close_pool()
 

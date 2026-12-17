@@ -75,6 +75,22 @@ CREATE TABLE IF NOT EXISTS calls (
     is_pseudo boolean NOT NULL DEFAULT false
 );
 
+CREATE TABLE IF NOT EXISTS calls_daily (
+    day date NOT NULL,
+    campaign_id text,
+    location_id text NOT NULL,
+    outcome text,
+    answered boolean NOT NULL,
+    agent_id text,
+    is_pseudo boolean NOT NULL,
+    calls integer NOT NULL,
+    revenue numeric NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS calls_daily_grain_idx ON calls_daily
+    (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo) NULLS NOT DISTINCT;
+
+
 CREATE TABLE IF NOT EXISTS load_audit (
     check_name text PRIMARY KEY,
     position integer NOT NULL,
@@ -89,6 +105,99 @@ CREATE TABLE IF NOT EXISTS load_audit (
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
+
+CREATE OR REPLACE FUNCTION calls_daily_apply() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+    cols constant text := 'started_at, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, revenue_usd';
+    changed text;
+    negative bigint;
+BEGIN
+    IF TG_OP = 'TRUNCATE' THEN
+        TRUNCATE calls_daily;
+        RETURN NULL;
+    ELSIF TG_OP = 'INSERT' THEN
+        changed := format('SELECT %s, 1 AS sign FROM new_rows', cols);
+    ELSIF TG_OP = 'DELETE' THEN
+        changed := format('SELECT %s, -1 AS sign FROM old_rows', cols);
+    ELSE
+        changed := format('SELECT %1$s, 1 AS sign FROM new_rows UNION ALL SELECT %1$s, -1 FROM old_rows', cols);
+    END IF;
+    EXECUTE format($q$
+        INSERT INTO calls_daily AS d (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo,
+                                      calls, revenue)
+        SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome, answered, agent_id,
+               is_pseudo, sum(sign), COALESCE(sum(sign * revenue_usd), 0)
+        FROM (%s) s
+        GROUP BY 1, 2, 3, 4, 5, 6, 7
+        HAVING sum(sign) <> 0 OR COALESCE(sum(sign * revenue_usd), 0) <> 0
+        ORDER BY 1, 2, 3, 4, 5, 6, 7
+        ON CONFLICT (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo)
+        DO UPDATE SET calls = d.calls + EXCLUDED.calls, revenue = d.revenue + EXCLUDED.revenue
+    $q$, changed);
+    IF TG_OP <> 'INSERT' THEN
+        EXECUTE format($q$
+            WITH days AS (SELECT DISTINCT (started_at AT TIME ZONE 'UTC')::date AS day FROM (%s) s)
+            SELECT count(*) FILTER (WHERE d.calls < 0 OR (d.calls = 0 AND d.revenue <> 0))
+            FROM calls_daily d JOIN days USING (day)
+        $q$, changed) INTO negative;
+        IF negative > 0 THEN
+            RAISE EXCEPTION 'calls_daily no longer matches calls for % groups; rebuild it with sql/02_rollup.sql',
+                negative;
+        END IF;
+        EXECUTE format($q$
+            DELETE FROM calls_daily d
+            WHERE d.calls = 0
+              AND d.day IN (SELECT DISTINCT (started_at AT TIME ZONE 'UTC')::date FROM (%s) s)
+        $q$, changed);
+    END IF;
+    RETURN NULL;
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION calls_daily_apply() FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION calls_daily_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$
+BEGIN
+    IF pg_trigger_depth() > 1 OR current_setting('invo.rollup_rebuild', true) = 'on' THEN
+        RETURN NULL;
+    END IF;
+    RAISE EXCEPTION 'calls_daily is maintained by triggers on calls and cannot be written directly'
+        USING HINT = 'Change calls instead, or rebuild calls_daily with sql/02_rollup.sql.';
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION calls_daily_guard() FROM PUBLIC;
+
+DO $$
+BEGIN
+    LOCK TABLE calls IN SHARE ROW EXCLUSIVE MODE;
+    PERFORM set_config('invo.rollup_rebuild', 'on', true);
+
+    CREATE OR REPLACE TRIGGER calls_daily_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON calls_daily
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
+
+    CREATE OR REPLACE TRIGGER calls_daily_on_insert AFTER INSERT ON calls
+        REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+    CREATE OR REPLACE TRIGGER calls_daily_on_delete AFTER DELETE ON calls
+        REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+    CREATE OR REPLACE TRIGGER calls_daily_on_update AFTER UPDATE ON calls
+        REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+    CREATE OR REPLACE TRIGGER calls_daily_on_truncate AFTER TRUNCATE ON calls
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
+
+    INSERT INTO calls_daily (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, calls, revenue)
+    SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome, answered, agent_id, is_pseudo,
+           count(*), COALESCE(sum(revenue_usd), 0)
+    FROM calls
+    WHERE NOT EXISTS (SELECT 1 FROM calls_daily)
+    GROUP BY 1, 2, 3, 4, 5, 6, 7;
+
+    PERFORM set_config('invo.rollup_rebuild', 'off', true);
+END
+$$;
 
 DO $$
 BEGIN
@@ -113,3 +222,5 @@ REVOKE ALL ON SCHEMA raw FROM dashboard_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA raw, public GRANT SELECT, INSERT, DELETE, TRUNCATE ON TABLES TO pipeline_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA raw GRANT USAGE ON SEQUENCES TO pipeline_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dashboard_role;
+
+REVOKE INSERT, DELETE, TRUNCATE ON calls_daily FROM pipeline_role;

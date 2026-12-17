@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -61,11 +61,21 @@ class EndpointUse(BaseModel):
     last_at: datetime
 
 
+class RollupStatus(BaseModel):
+    ok: bool
+    message: str
+    reconciled_at: datetime | None
+    days_checked: int
+    mismatched_days: list[date]
+    reconcile_error: str | None
+
+
 class Diagnostics(BaseModel):
     status: Literal["ok", "degraded", "down"]
     checked_at: datetime
     started_at: datetime
     database: DatabaseCheck
+    rollup: RollupStatus
     pool: PoolState
     pool_history: list[PoolMinute]
     pool_endpoints: list[EndpointUse]
