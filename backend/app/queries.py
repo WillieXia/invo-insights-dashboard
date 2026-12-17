@@ -254,7 +254,7 @@ def get_rollup_status() -> dict:
             "message": f"Full check found calls_daily differs from calls on {len(days)} days ({shown}). "
             f"Ranges touching them read calls directly until fixed. {ROLLUP_FIX}",
         }
-    if state.checked_at is None and state.error is None:
+    if state.checked_at is None and state.error is None and status["ok"]:
         return {
             **extra,
             **status,

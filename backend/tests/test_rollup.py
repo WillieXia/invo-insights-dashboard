@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 from app import queries, reconcile
-from app.db import cursor, one
+from app.db import SESSION_OPTIONS, cursor, one
 from app.filters import Filters
 
 RANGES = [
@@ -197,6 +197,7 @@ def test_rollup_status_flags_a_missing_table(monkeypatch):
 
 
 def test_sessions_bucket_days_in_utc(client):
+    assert "-c timezone=UTC" in SESSION_OPTIONS
     with cursor() as cur:
         cur.execute("SHOW timezone")
         assert one(cur)["TimeZone"] == "UTC"
@@ -406,6 +407,12 @@ def test_first_check_in_progress_is_not_reported_as_degraded(monkeypatch, client
     status = queries.get_rollup_status()
     assert status["ok"] is True
     assert "First full check" in status["message"]
+    monkeypatch.setattr(
+        queries, "_check_rollup", lambda cur: {"ok": False, "message": "calls_daily has no pseudo rows"}
+    )
+    status = queries.get_rollup_status()
+    assert status["ok"] is False
+    assert "no pseudo rows" in status["message"]
     f = _filters(*RANGES[0], {"include_pseudo": True})
     used = _spy(monkeypatch)
     queries.get_summary(f)
