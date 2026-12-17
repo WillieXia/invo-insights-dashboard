@@ -100,9 +100,10 @@ def diagnostics_report() -> dict:
     check = db.probe()
     events, counters = diagnostics.snapshot()
     now = datetime.now(UTC)
+    rollup = queries.get_rollup_status() if check.ok else {"ok": True, "message": "Database unreachable."}
     if not check.ok:
         status = "down"
-    elif diagnostics.has_recent_events(events, now):
+    elif not rollup["ok"] or diagnostics.has_recent_events(events, now):
         status = "degraded"
     else:
         status = "ok"
@@ -121,6 +122,7 @@ def diagnostics_report() -> dict:
         "checked_at": now,
         "started_at": diagnostics.started_at,
         "database": {"ok": check.ok, "latency_ms": check.latency_ms, "error": check.error},
+        "rollup": rollup,
         "pool": db.pool_state(),
         "pool_history": history,
         "pool_endpoints": endpoints,

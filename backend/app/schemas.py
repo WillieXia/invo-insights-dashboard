@@ -61,11 +61,17 @@ class EndpointUse(BaseModel):
     last_at: datetime
 
 
+class RollupStatus(BaseModel):
+    ok: bool
+    message: str
+
+
 class Diagnostics(BaseModel):
     status: Literal["ok", "degraded", "down"]
     checked_at: datetime
     started_at: datetime
     database: DatabaseCheck
+    rollup: RollupStatus
     pool: PoolState
     pool_history: list[PoolMinute]
     pool_endpoints: list[EndpointUse]

@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app import queries
+from app.db import cursor
 from app.filters import Filters
 
 RANGES = [
@@ -15,6 +16,9 @@ RANGES = [
 FILTERS = [
     {"include_pseudo": False},
     {"include_pseudo": True},
+    {"include_pseudo": True, "sources": ("cmp_01", "pseudo_cmp_01", "unattributed")},
+    {"include_pseudo": True, "locations": ("loc_01", "loc_03")},
+    {"include_pseudo": False, "sources": ("cmp_01",), "locations": ("loc_01",)},
     {"include_pseudo": True, "outcomes": ("booked", "missed")},
     {"include_pseudo": True, "outcomes": ("unknown",)},
 ]
@@ -31,11 +35,11 @@ def _filters(start: str, end: str, extra: dict) -> Filters:
     )
 
 
-def _raw(monkeypatch):
-    monkeypatch.setattr(queries, "_scope", lambda f, rollup=True: _orig(f, False))
-
-
 _orig = queries._scope
+
+
+def _unrolled(monkeypatch):
+    monkeypatch.setattr(queries, "_scope", lambda f, rollup=True: _orig(f, False))
 
 
 def _same(a, b):
@@ -55,7 +59,7 @@ def _same(a, b):
 
 def _both(monkeypatch, fn, *args):
     fast = fn(*args)
-    _raw(monkeypatch)
+    _unrolled(monkeypatch)
     slow = fn(*args)
     monkeypatch.setattr(queries, "_scope", _orig)
     return fast, slow
@@ -63,7 +67,7 @@ def _both(monkeypatch, fn, *args):
 
 @pytest.mark.parametrize("start,end", RANGES)
 @pytest.mark.parametrize("extra", FILTERS)
-def test_summary_matches_raw(monkeypatch, client, start, end, extra):
+def test_summary_matches_unrolled(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
     fast, slow = _both(monkeypatch, queries.get_summary, f)
     _same(fast, slow)
@@ -78,10 +82,57 @@ def test_sources_and_offices_match_raw(monkeypatch, client, start, end, extra):
         _same(fast, slow)
 
 
-@pytest.mark.parametrize("start,end", RANGES[:2] + RANGES[4:])
-@pytest.mark.parametrize("extra", FILTERS[:2])
+@pytest.mark.parametrize("start,end", RANGES)
+@pytest.mark.parametrize("extra", FILTERS[:5])
 def test_daily_series_match_raw(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
     for fn in (queries.get_volume, queries.get_history, queries.get_source_history):
         fast, slow = _both(monkeypatch, fn, f, "day")
         _same(fast, slow)
+
+
+def test_rollup_totals_equal_calls_totals(client):
+    with cursor() as cur:
+        cur.execute(
+            """
+            SELECT p.is_pseudo,
+                   (SELECT count(*) FROM calls c WHERE c.is_pseudo = p.is_pseudo) AS calls,
+                   (SELECT COALESCE(sum(d.calls), 0) FROM calls_daily d WHERE d.is_pseudo = p.is_pseudo) AS rolled,
+                   (SELECT COALESCE(sum(c.revenue_usd), 0) FROM calls c WHERE c.is_pseudo = p.is_pseudo) AS revenue,
+                   (SELECT COALESCE(sum(d.revenue), 0) FROM calls_daily d
+                    WHERE d.is_pseudo = p.is_pseudo) AS rolled_rev
+            FROM (VALUES (false), (true)) p(is_pseudo)
+            """
+        )
+        rows = cur.fetchall()
+    for r in rows:
+        assert r["calls"] == r["rolled"]
+        assert r["revenue"] == r["rolled_rev"]
+
+
+def test_rollup_status_is_reported_on_diagnostics(client):
+    body = client.get("/api/diagnostics").json()
+    assert body["rollup"]["ok"] is True
+    assert "rollup" in body["rollup"]["message"].lower()
+
+
+def test_rollup_status_flags_an_empty_rollup(monkeypatch):
+    class Cur:
+        def execute(self, *_):
+            pass
+
+        def fetchone(self):
+            return {"has_calls": True, "has_rollup": False, "calls_day": None, "rollup_day": None}
+
+    class Ctx:
+        def __enter__(self):
+            return Cur()
+
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(queries, "cursor", lambda: Ctx())
+    monkeypatch.setattr(queries, "one", lambda cur: cur.fetchone())
+    status = queries.get_rollup_status()
+    assert status["ok"] is False
+    assert "02_rollup.sql" in status["message"]

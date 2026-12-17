@@ -57,6 +57,10 @@ function DatabaseCard({ data }: { data: Diagnostics }) {
           <dt>Error</dt>
           <dd className={db.error ? "diag-error-text" : undefined}>{db.error ?? "None"}</dd>
         </div>
+        <div className="diag-facts-wide">
+          <dt>Daily rollup</dt>
+          <dd className={data.rollup.ok ? undefined : "diag-error-text"}>{data.rollup.message}</dd>
+        </div>
       </dl>
     </section>
   );

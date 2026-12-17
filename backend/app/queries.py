@@ -1,7 +1,8 @@
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from psycopg import sql
+from psycopg.errors import UndefinedTable
 
 from .db import cursor, one
 from .filters import MAX_WINDOW, OUTCOMES, UNATTRIBUTED, UNATTRIBUTED_ID, Filters
@@ -20,7 +21,8 @@ BASE = sql.SQL(
 )
 ROLLUP_BASE = sql.SQL(
     "FROM ("
-    "SELECT d.day::timestamptz AS started_at, d.campaign_id, d.location_id, d.outcome, d.answered, d.agent_id, "
+    "SELECT (d.day::timestamp AT TIME ZONE 'UTC') AS started_at, d.campaign_id, d.location_id, d.outcome, "
+    "d.answered, d.agent_id, "
     "d.is_pseudo, d.revenue AS revenue_usd, d.calls::bigint AS n "
     "FROM calls_daily d WHERE d.day >= %(rs)s AND d.day < %(re)s "
     "UNION ALL "
@@ -35,14 +37,16 @@ ROLLUP_BASE = sql.SQL(
 
 
 def _rollup_window(f: Filters, rollup: bool) -> dict:
-    day = f.start.date()
+    start = f.start.astimezone(UTC)
+    end = f.end.astimezone(UTC)
+    day = start.date()
     empty = {"rs": day, "re": day, "lo_end": f.end, "hi_start": f.end}
     if not rollup:
         return empty
-    first = f.start.replace(hour=0, minute=0, second=0, microsecond=0)
-    if first < f.start:
+    first = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    if first < start:
         first += timedelta(days=1)
-    last = f.end.replace(hour=0, minute=0, second=0, microsecond=0)
+    last = end.replace(hour=0, minute=0, second=0, microsecond=0)
     if first >= last:
         return empty
     return {"rs": first.date(), "re": last.date(), "lo_end": first, "hi_start": last}
@@ -165,6 +169,41 @@ def get_filter_options(include_pseudo: bool) -> dict:
         "real_start": pseudo["real_start"],
         "has_pseudo": bool(pseudo["has_pseudo"]),
     }
+
+
+ROLLUP_CHECK = """
+SELECT EXISTS (SELECT 1 FROM calls) AS has_calls,
+       EXISTS (SELECT 1 FROM calls_daily) AS has_rollup,
+       (SELECT max(started_at AT TIME ZONE 'UTC')::date FROM calls) AS calls_day,
+       (SELECT max(day) FROM calls_daily) AS rollup_day
+"""
+
+
+def get_rollup_status() -> dict:
+    try:
+        with cursor() as cur:
+            cur.execute(ROLLUP_CHECK)
+            r = one(cur)
+    except UndefinedTable:
+        return {
+            "ok": False,
+            "message": "calls_daily does not exist. Apply sql/01_schema.sql, then run sql/02_rollup.sql.",
+        }
+    if not r["has_calls"]:
+        return {"ok": True, "message": "No calls loaded."}
+    if not r["has_rollup"]:
+        return {
+            "ok": False,
+            "message": "calls_daily is empty while calls has data. Day-level totals will be wrong "
+            "until sql/02_rollup.sql is run for both pseudo values.",
+        }
+    if r["rollup_day"] < r["calls_day"]:
+        return {
+            "ok": False,
+            "message": f"calls_daily ends {r['rollup_day']} but calls runs to {r['calls_day']}. "
+            "Re-run sql/02_rollup.sql.",
+        }
+    return {"ok": True, "message": f"Daily rollup is current through {r['rollup_day']}."}
 
 
 def get_summary(f: Filters) -> dict:
