@@ -2,13 +2,15 @@ import { SPEND_HINTS, formatRoas, formatUsd, spendMetrics } from "../spend";
 import type { Validity } from "../spend";
 import type { SourceOutcomes } from "../types";
 import { InfoHint } from "./InfoHint";
+import { LoadingIndicator, busyClass } from "./Loading";
 
 interface Props {
   data: SourceOutcomes[] | null;
   valid: Validity;
+  busy: boolean;
 }
 
-export function ReturnBySource({ data, valid }: Props) {
+export function ReturnBySource({ data, valid, busy }: Props) {
   const rows = (data ?? [])
     .map((r) => ({
       row: r,
@@ -25,7 +27,8 @@ export function ReturnBySource({ data, valid }: Props) {
   const maxRoas = Math.max(0, ...rows.map((r) => r.m.roas ?? 0));
 
   return (
-    <section className="card" id="return" aria-label="Return on ad spend by source">
+    <section className={busyClass("card", busy)} id="return" aria-label="Return on ad spend by source">
+      <LoadingIndicator busy={busy} />
       <header className="card-header">
         <h2>Return by source</h2>
         <span className="muted">Sources without ad spend first, then paid sources by ROAS</span>

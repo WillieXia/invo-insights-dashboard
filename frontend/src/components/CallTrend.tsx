@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Bar,
   CartesianGrid,
@@ -16,6 +16,7 @@ import { formatBucket } from "../format";
 import { movingAverage, zoomSlice } from "../series";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
 import type { Granularity, SourceOutcomes, VolumePoint } from "../types";
+import { LoadingIndicator, busyClass } from "./Loading";
 import { OutcomesBySourceChart } from "./OutcomesBySource";
 
 interface Props {
@@ -23,6 +24,8 @@ interface Props {
   granularity: Granularity;
   realStart: string | null;
   sources: SourceOutcomes[] | null;
+  busy: boolean;
+  sourcesBusy: boolean;
 }
 
 type SeriesKey = "calls" | (typeof OUTCOMES)[number];
@@ -47,7 +50,7 @@ function boundaryBucket(data: VolumePoint[], granularity: Granularity, realStart
   return hit && hit.bucket !== data[0].bucket ? hit.bucket : null;
 }
 
-export function CallTrend({ data, granularity, realStart, sources }: Props) {
+export function CallTrend({ data, granularity, realStart, sources, busy, sourcesBusy }: Props) {
   const [view, setView] = useState<"time" | "source">("time");
   const [hidden, setHidden] = useState<Set<SeriesKey>>(new Set());
   const boundary = data ? boundaryBucket(data, granularity, realStart) : null;
@@ -62,9 +65,13 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
     window.addEventListener("hashchange", showSources);
     return () => window.removeEventListener("hashchange", showSources);
   }, []);
+  const [fillVersion, setFillVersion] = useState(0);
   useEffect(() => {
     setZoom(null);
     setDrag(null);
+  }, [data]);
+  useLayoutEffect(() => {
+    if (data && data.length > 0) setFillVersion((v) => v + 1);
   }, [data]);
   const all = data ?? [];
   const points = useMemo(() => {
@@ -103,7 +110,8 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
   );
 
   return (
-    <section className="card" id="trend" aria-label="Calls and outcomes">
+    <section className={busyClass("card", view === "time" ? busy : sourcesBusy)} id="trend" aria-label="Calls and outcomes">
+      <LoadingIndicator busy={view === "time" ? busy : sourcesBusy} />
       <header className="card-header">
         <h2>
           {view === "time" ? "Calls by outcome" : "Outcomes by source"}{" "}
@@ -153,6 +161,7 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
       ) : data.length === 0 ? (
         <p className="empty">No calls in this range.</p>
       ) : (
+        <div className="trend-plot" key={fillVersion}>
         <ResponsiveContainer width="100%" height={380}>
           <ComposedChart
             data={points}
@@ -240,6 +249,7 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
             )}
           </ComposedChart>
         </ResponsiveContainer>
+        </div>
       )}
         </>
       )}

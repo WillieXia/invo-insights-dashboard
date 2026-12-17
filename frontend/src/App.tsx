@@ -42,6 +42,16 @@ interface Snapshot {
 const HOURLY_MAX_DAYS = 31;
 
 type Tab = "dashboard" | "insights" | "diagnostics";
+type Feed = "sources" | "prior" | "offices" | "history" | "sourceHistory" | "volume";
+
+const IDLE_FEEDS: Record<Feed, boolean> = {
+  sources: false,
+  prior: false,
+  offices: false,
+  history: false,
+  sourceHistory: false,
+  volume: false,
+};
 
 function readTab(): Tab {
   const tab = new URLSearchParams(window.location.search).get("tab");
@@ -116,7 +126,12 @@ export default function App() {
   const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<Record<Feed, boolean>>(IDLE_FEEDS);
+  const loading = pending.sources;
+  const mark = useCallback(
+    (feed: Feed, on: boolean) => setPending((p) => (p[feed] === on ? p : { ...p, [feed]: on })),
+    [],
+  );
   const [error, setError] = useState<string | null>(null);
   const [summaryFor, setSummaryFor] = useState<Snapshot | null>(null);
   const [priorResult, setPriorResult] = useState<{ for: Snapshot; result: PriorResult } | null>(null);
@@ -178,7 +193,7 @@ export default function App() {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
-    setLoading(true);
+    mark("sources", true);
     setError(null);
     api
       .outcomesBySource({ ...current, to: span.currentTo }, controller.signal)
@@ -187,75 +202,111 @@ export default function App() {
         setSummaryFor(settled);
         setBySource(b);
         setLastUpdated(new Date());
-        setLoading(false);
+        mark("sources", false);
       })
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setError(e.message);
-        setLoading(false);
+        mark("sources", false);
       });
-    return () => controller.abort();
-  }, [settled]);
+    return () => {
+      controller.abort();
+      mark("sources", false);
+    };
+  }, [settled, mark]);
 
   useEffect(() => {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
     const key = requestKey(settled.filters, null);
+    mark("offices", true);
     api
       .offices({ ...current, to: span.currentTo }, controller.signal)
-      .then((rows) => setOffices({ key, rows }))
+      .then((rows) => {
+        setOffices({ key, rows });
+        mark("offices", false);
+      })
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setOffices(null);
         setError(e.message);
+        mark("offices", false);
       });
-    return () => controller.abort();
-  }, [settled]);
+    return () => {
+      controller.abort();
+      mark("offices", false);
+    };
+  }, [settled, mark]);
 
   useEffect(() => {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
     const key = requestKey(settled.filters, volumeGranularity);
+    mark("history", true);
     api
       .history({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
-      .then((points) => setHistory({ key, points }))
+      .then((points) => {
+        setHistory({ key, points });
+        mark("history", false);
+      })
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setHistory(null);
         setError(e.message);
+        mark("history", false);
       });
-    return () => controller.abort();
-  }, [settled, volumeGranularity]);
+    return () => {
+      controller.abort();
+      mark("history", false);
+    };
+  }, [settled, volumeGranularity, mark]);
 
   useEffect(() => {
     if (!funnelExpanded || !settled || !settled.windows || !settled.filters.from || !settled.filters.to) return;
     const { filters: current, windows: span } = settled;
     const controller = new AbortController();
     const key = requestKey(settled.filters, volumeGranularity);
+    mark("sourceHistory", true);
     api
       .sourceHistory({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
-      .then((rows) => setSourceHistory({ key, rows }))
+      .then((rows) => {
+        setSourceHistory({ key, rows });
+        mark("sourceHistory", false);
+      })
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setSourceHistory(null);
         setError(e.message);
+        mark("sourceHistory", false);
       });
-    return () => controller.abort();
-  }, [settled, volumeGranularity, funnelExpanded]);
+    return () => {
+      controller.abort();
+      mark("sourceHistory", false);
+    };
+  }, [settled, volumeGranularity, funnelExpanded, mark]);
 
   useEffect(() => {
     if (!requested || !requested.from || !requested.to) return;
     const controller = new AbortController();
+    mark("volume", true);
     api
       .volume(requested, volumeGranularity, controller.signal)
-      .then(setVolume)
+      .then((points) => {
+        setVolume(points);
+        mark("volume", false);
+      })
       .catch((e: Error) => {
-        if (e.name !== "AbortError") setError(e.message);
+        if (e.name === "AbortError") return;
+        setError(e.message);
+        mark("volume", false);
       });
-    return () => controller.abort();
-  }, [requested, volumeGranularity]);
+    return () => {
+      controller.abort();
+      mark("volume", false);
+    };
+  }, [requested, volumeGranularity, mark]);
 
   useEffect(() => {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) {
@@ -269,16 +320,24 @@ export default function App() {
     }
     const controller = new AbortController();
     setPriorResult(null);
+    mark("prior", true);
     api
       .outcomesBySource({ ...settled.filters, from: prior.from, to: prior.to }, controller.signal)
-      .then((b) => setPriorResult({ for: settled, result: { status: "ok", summary: summarize(b), rows: b } }))
+      .then((b) => {
+        setPriorResult({ for: settled, result: { status: "ok", summary: summarize(b), rows: b } });
+        mark("prior", false);
+      })
       .catch((e: Error) => {
         if (e.name === "AbortError") return;
         setPriorResult({ for: settled, result: { status: "error" } });
         setError(`Prior-period comparison failed: ${e.message}`);
+        mark("prior", false);
       });
-    return () => controller.abort();
-  }, [settled]);
+    return () => {
+      controller.abort();
+      mark("prior", false);
+    };
+  }, [settled, mark]);
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
   const diagnostics = useDiagnostics(tab === "diagnostics" ? POLL_VISIBLE_MS : POLL_BACKGROUND_MS);
@@ -302,6 +361,13 @@ export default function App() {
   const spend = useMemo(() => (bySource ? spendMetrics(paidTotals(bySource), valid) : null), [bySource, valid]);
   const priorSpend = paired?.status === "ok" ? spendMetrics(paidTotals(paired.rows), valid) : null;
   const spendChange = spend && paired && comparison ? spendDeltas(spend, priorSpend) : null;
+  const waiting = snapshot !== settled || settled === null;
+  const sourcesBusy = waiting || pending.sources || summary === null;
+  const priorBusy = sourcesBusy || pending.prior;
+  const volumeBusy = waiting || pending.volume || volume === null;
+  const historyBusy = waiting || pending.history || historyPoints === null;
+  const officesBusy = waiting || pending.offices || officeRows === null;
+  const sourceHistoryBusy = funnelExpanded && (waiting || pending.sourceHistory);
 
   return (
     <div className="shell">
@@ -419,6 +485,7 @@ export default function App() {
               sources={bySource}
               priorSources={paired?.status === "ok" ? paired.rows : null}
               roasValid={valid.perBooking}
+              busy={priorBusy}
             >
               <FilterBar
                 options={loaded}
@@ -453,6 +520,8 @@ export default function App() {
             granularity={volumeGranularity}
             open={funnelOpen}
             onOpen={setFunnelOpen}
+            busy={priorBusy}
+            historyBusy={sourceHistoryBusy}
           />
           <span id="sources" />
           <CallTrend
@@ -460,6 +529,8 @@ export default function App() {
             granularity={volumeGranularity}
             realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
             sources={bySource && bySource.filter((x) => x.total > 0)}
+            busy={volumeBusy}
+            sourcesBusy={sourcesBusy}
           />
           <SpendStrip
             metrics={spend}
@@ -471,9 +542,11 @@ export default function App() {
             history={historyPoints}
             granularity={volumeGranularity}
             valid={valid}
+            busy={priorBusy}
+            historyBusy={historyBusy}
           />
-          <ReturnBySource data={bySource} valid={valid} />
-          <OfficeTable data={officeRows} valid={valid} />
+          <ReturnBySource data={bySource} valid={valid} busy={sourcesBusy} />
+          <OfficeTable data={officeRows} valid={valid} busy={officesBusy} />
         </main>
       )}
     </div>

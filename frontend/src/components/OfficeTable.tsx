@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { formatRoas, formatUsd, spendMetrics } from "../spend";
 import type { Validity } from "../spend";
 import type { OfficeMetrics } from "../types";
+import { LoadingIndicator, busyClass } from "./Loading";
 
 const number = new Intl.NumberFormat("en-US");
 const percent = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : "n/a");
@@ -10,11 +11,12 @@ function paidMetrics(o: OfficeMetrics, valid: Validity) {
   return spendMetrics({ spend: o.spend, calls: o.calls, booked: o.paid_booked, revenue: o.paid_revenue }, valid);
 }
 
-export function OfficeTable({ data, valid }: { data: OfficeMetrics[] | null; valid: Validity }) {
+export function OfficeTable({ data, valid, busy }: { data: OfficeMetrics[] | null; valid: Validity; busy: boolean }) {
   const ranked = useMemo(() => [...(data ?? [])].sort((a, b) => b.revenue - a.revenue), [data]);
   const max = Math.max(1, ...ranked.map((o) => o.revenue));
   return (
-    <section className="card" id="offices" aria-label="Office performance">
+    <section className={busyClass("card", busy)} id="offices" aria-label="Office performance">
+      <LoadingIndicator busy={busy} />
       <header className="card-header">
         <h2>Offices</h2>
         <span className="muted">
