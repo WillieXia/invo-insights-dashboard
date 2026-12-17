@@ -137,10 +137,10 @@ function Details({ office: o, pin, valid }: { office: OfficeMetrics; pin: Pin | 
 export function OfficeMap({ data, valid, busy }: { data: OfficeMetrics[] | null; valid: Validity; busy: boolean }) {
   const { shapes, failed } = useShapes();
   const [active, setActive] = useState<string | null>(null);
-  const ranked = useMemo(() => [...(data ?? [])].sort((a, b) => b.revenue - a.revenue), [data]);
   const pins = useMemo(() => pinsFor(data ?? []), [data]);
-  const current = ranked.find((o) => o.location_id === active) ?? null;
+  const unmapped = (data ?? []).filter((o) => !pins.some((p) => p.office.location_id === o.location_id));
   const currentPin = pins.find((p) => p.office.location_id === active) ?? null;
+  const current = currentPin?.office ?? null;
 
   return (
     <section className={busyClass("card", busy)} id="offices" aria-label="Office performance map">
@@ -148,7 +148,7 @@ export function OfficeMap({ data, valid, busy }: { data: OfficeMetrics[] | null;
       <header className="card-header">
         <h2>Offices</h2>
         <span className="muted">
-          Hover a pin or office for details · office cities are illustrative · ROAS uses paid-campaign revenue · spend allocated by each office's share of
+          Hover or focus a pin for details · office cities are illustrative · ROAS uses paid-campaign revenue · spend allocated by each office's share of
           campaign calls
         </span>
       </header>
@@ -159,44 +159,32 @@ export function OfficeMap({ data, valid, busy }: { data: OfficeMetrics[] | null;
       ) : (
         <div className="office-layout">
           <div className="office-map" onPointerLeave={() => setActive(null)}>
-            <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
-              <path d={shapes.nation} className="map-nation" />
-              <path d={shapes.states} className="map-states" />
+            <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="group" aria-label="Offices on a US map">
+              <path d={shapes.nation} className="map-nation" aria-hidden="true" />
+              <path d={shapes.states} className="map-states" aria-hidden="true" />
               {pins.map((p) => (
-                <circle
+                <g
                   key={p.office.location_id}
-                  cx={p.x}
-                  cy={p.y}
-                  r={PIN_R}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${p.office.name}, ${p.city}`}
+                  aria-describedby={p.office.location_id === active ? "office-details" : undefined}
                   className={`map-pin${p.office.location_id === active ? " is-active" : ""}`}
                   onPointerEnter={() => setActive(p.office.location_id)}
-                />
+                  onFocus={() => setActive(p.office.location_id)}
+                  onBlur={() => setActive(null)}
+                >
+                  <circle cx={p.x} cy={p.y} r={PIN_R} />
+                  <text x={p.x} y={p.y - PIN_R - 6} textAnchor="middle">
+                    {p.office.name.replace(/ Office$/, "")}
+                  </text>
+                </g>
               ))}
             </svg>
             {current && <Details office={current} pin={currentPin} valid={valid} />}
           </div>
-          <ol className="office-list" onPointerLeave={() => setActive(null)}>
-            {ranked.map((o) => {
-              const m = paidMetrics(o, valid);
-              return (
-                <li key={o.location_id}>
-                  <button
-                    type="button"
-                    className={o.location_id === active ? "is-active" : ""}
-                    aria-describedby={o.location_id === active ? "office-details" : undefined}
-                    onPointerEnter={() => setActive(o.location_id)}
-                    onFocus={() => setActive(o.location_id)}
-                    onBlur={() => setActive(null)}
-                  >
-                    <span className="office-name">{o.name}</span>
-                    <span className="office-revenue">{formatUsd(o.revenue)}</span>
-                    <span className="office-roas">{o.spend > 0 ? `${formatRoas(m.roas)} ROAS` : "no spend"}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          {failed && <p className="card-foot">The map outline could not load; the office list is still accurate.</p>}
+          {failed && <p className="card-foot">The map outline could not load.</p>}
+          {unmapped.length > 0 && <p className="card-foot">Not on the map: {unmapped.map((o) => o.name).join(", ")}</p>}
         </div>
       )}
     </section>

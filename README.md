@@ -8,7 +8,7 @@ Inbound call insights for a marketing manager: which marketing sources bring in 
 - **Calls by outcome:** calls per day or hour with one line per outcome and a 7-day or 24-hour moving average; drag to zoom, or switch to a by-source view of outcomes per marketing source
 - **Ad spend & return:** estimated ad spend, ad cost per lead call, ad cost per booking and ROAS, each with prior-period change and a click-to-expand history
 - **Return by source:** spend, revenue, ROAS and costs per source, with hover definitions
-- **Offices:** a US map beside a list of offices ranked by booked revenue; hover an office for revenue, spend, ROAS, cost per booking, calls, answer and booking rates and agents
+- **Offices:** a full-width US map with a labelled pin per office at an illustrative city; hover or focus a pin for revenue, spend, ROAS, cost per booking, calls, answer and booking rates and agents
 - **Hourly / daily toggle:** next to the filters; hourly is available for ranges up to 31 days and applies to every time chart
 - **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source, office and outcome. The filters are kept in the URL, so a view can be shared
 - **Refresh:** automatic every hour, plus a Refresh button
