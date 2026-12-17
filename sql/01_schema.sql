@@ -138,10 +138,12 @@ BEGIN
     IF TG_OP <> 'INSERT' THEN
         EXECUTE format($q$
             WITH days AS (SELECT DISTINCT (started_at AT TIME ZONE 'UTC')::date AS day FROM (%s) s)
-            SELECT count(*) FILTER (WHERE d.calls < 0) FROM calls_daily d JOIN days USING (day)
+            SELECT count(*) FILTER (WHERE d.calls < 0 OR (d.calls = 0 AND d.revenue <> 0))
+            FROM calls_daily d JOIN days USING (day)
         $q$, changed) INTO negative;
         IF negative > 0 THEN
-            RAISE EXCEPTION 'calls_daily would go negative for % groups; rebuild it with sql/02_rollup.sql', negative;
+            RAISE EXCEPTION 'calls_daily no longer matches calls for % groups; rebuild it with sql/02_rollup.sql',
+                negative;
         END IF;
         EXECUTE format($q$
             DELETE FROM calls_daily d
