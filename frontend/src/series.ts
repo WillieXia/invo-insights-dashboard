@@ -1,11 +1,20 @@
-export function movingAverage<T extends object>(rows: T[], keys: (keyof T)[], window: number): T[] {
+export function movingAverage<T extends { bucket: string }>(
+  rows: T[],
+  keys: (keyof T)[],
+  window: number,
+  bucketMs: number,
+): T[] {
+  if (!rows.length) return rows;
+  const times = rows.map((r) => Date.parse(r.bucket));
+  const first = times[0];
   return rows.map((row, i) => {
-    const from = Math.max(0, i - window + 1);
-    const slice = rows.slice(from, i + 1);
+    const start = Math.max(first, times[i] - (window - 1) * bucketMs);
+    const buckets = Math.round((times[i] - start) / bucketMs) + 1;
     const next = { ...row };
     for (const key of keys) {
-      const total = slice.reduce((sum, r) => sum + Number(r[key]), 0);
-      (next as Record<keyof T, unknown>)[key] = total / slice.length;
+      let total = 0;
+      for (let k = i; k >= 0 && times[k] >= start; k--) total += Number(rows[k][key]);
+      (next as Record<keyof T, unknown>)[key] = total / buckets;
     }
     return next;
   });

@@ -68,7 +68,7 @@ export function CallTrend({ data, granularity, realStart, sources }: Props) {
   }, [data]);
   const all = data ?? [];
   const points = useMemo(() => {
-    const base = smooth ? movingAverage(all, [...OUTCOMES], WINDOWS[granularity]) : all;
+    const base = smooth ? movingAverage(all, [...OUTCOMES], WINDOWS[granularity], BUCKET_MS[granularity]) : all;
     return zoom ? zoomSlice(base, zoom.from, zoom.to) : base;
   }, [all, smooth, granularity, zoom]);
   const showWinsOnly = () => setHidden(new Set(OUTCOMES.filter((o) => !WINS.includes(o))));

@@ -8,7 +8,7 @@ Inbound call insights for a marketing manager: which marketing sources bring in 
 - **Calls by outcome:** calls per day or hour with one line per outcome and a 7-day or 24-hour moving average; drag to zoom, or switch to a by-source view of outcomes per marketing source
 - **Ad spend & return:** estimated ad spend, ad cost per lead call, ad cost per booking and ROAS, each with prior-period change and a click-to-expand history
 - **Return by source:** spend, revenue, ROAS and costs per source, with hover definitions
-- **Offices map:** office pins on a US map sized by revenue; hover for revenue, spend, ROAS, cost per booking, calls, answer and booking rates and agents
+- **Offices:** a table ranked by booked revenue with spend, ROAS, cost per booking, calls, answer and booking rates and agents
 - **Hourly / daily toggle:** next to the filters; hourly is available for ranges up to 31 days and applies to every time chart
 - **Filters:** date range (last 7 days, 30 days, 3 months, 6 months, 1 year, or custom), marketing source, office and outcome. The filters are kept in the URL, so a view can be shared
 - **Refresh:** automatic every hour, plus a Refresh button
@@ -57,7 +57,7 @@ If any step fails, the whole load rolls back and the previous data stays. `data/
 Shared filters: `from` and `to` (a date-only `to` includes that whole day), `source` (campaign id, repeatable; `unattributed` for calls with no campaign), `location` (office id, repeatable), `outcome` (repeatable) and `include_pseudo`. Ranges are limited to 1,096 days. Bad input returns `400` or `422` and never reaches SQL.
 
 ### Ad spend
-The data has campaign budgets, not billed spend, so spend is an estimate: each campaign's `daily_budget_usd` × its active time in the range, from the start of its first call day to the end of its last call day, cut off at the range end and at the latest call in the data, so a partial last day is billed only for the hours elapsed. Hourly and daily history split that spend by each bucket's overlap with the active time. Spend is split across offices by each office's share of that campaign's calls; an office filter keeps only the selected offices' share, and the outcome filter never changes spend. Ad cost per lead call = spend ÷ calls from paid campaigns; ad cost per booking = spend ÷ paid bookings; ROAS = paid revenue ÷ spend. Office pins are placed at the city for each office's timezone because `locations` has no coordinates.
+The data has campaign budgets, not billed spend, so spend is an estimate: each campaign's `daily_budget_usd` × its active time in the range, from the start of its first call day to the end of its last call day, cut off at the range end and at the latest call in the data, so a partial last day is billed only for the hours elapsed. Hourly and daily history split that spend by each bucket's overlap with the active time. Spend is split across offices by each office's share of that campaign's calls; an office filter keeps only the selected offices' share, and the outcome filter never changes spend. Ad cost per lead call = spend ÷ calls from paid campaigns; ad cost per booking = spend ÷ paid bookings; ROAS = paid revenue ÷ spend.
 
 ## Setup
 1. Copy `.env.example` to `.env` and set `PGPASSWORD` (admin, used only for schema setup). Set a password for `pipeline_role` with `ALTER ROLE pipeline_role PASSWORD '...'` as the admin, put it in `PIPELINE_PASSWORD`, put the CSVs in `data/`, then run `scripts/load.ps1`
