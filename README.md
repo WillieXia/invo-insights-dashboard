@@ -75,10 +75,13 @@ Run `scripts/load.ps1 -Pseudo` (real load plus pseudo) or `scripts/load.ps1 -Pse
 `scripts/gen_pseudo.py` reads `data/*.csv` and learns the real mix of sources, offices, outcomes, hours, durations and revenue. It then writes 730 days of calls before the first real call into the git-ignored `pseudo/`:
 - It reuses the real campaign and office ids
 - It adds pseudo-only sources and offices that phase out before the real data starts
-- It ramps volume up toward the real level
+- It targets 10,000 calls a day on average, with each day between 1,000 and 15,000. Weekends are much quieter, quarter-end weeks and seasonal peaks run higher, and daily totals are randomized around that pattern
+- Offices keep their real shares, so the busiest regions naturally get the most calls. Outcomes, answer rates and booking rates vary day to day and by source
+- Phase-outs change the channel and office mix, not the total call volume
 - It adds dated anomalies: an outage, paused ads, a tracking misconfiguration, a pricing change, promo and storm surges, a staffing shortage and holidays
+- Use `-PseudoDailyCalls <n>` to change the daily average (CI uses 300 to keep the generated data small)
 
-The output is the same every run for a given seed.
+The output is the same every run for a given seed. Generation streams one day at a time, so memory stays low even at full volume.
 
 Pseudo rows sit in the same tables with `is_pseudo = true` on `calls`, `campaigns` and `locations`. Every endpoint leaves them out unless `include_pseudo=true`. When the switch is on, the dashboard shows:
 - a banner

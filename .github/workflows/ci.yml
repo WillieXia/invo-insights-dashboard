@@ -102,7 +102,7 @@ jobs:
             "PIPELINE_PASSWORD=$env:PIPELINE_PASSWORD"
           ) | Set-Content .env
           foreach ($run in 1..2) {
-            ./scripts/load.ps1 -Pseudo
+            ./scripts/load.ps1 -Pseudo -PseudoDailyCalls 300
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
       - name: Apply remaining SQL scripts twice to prove they are idempotent

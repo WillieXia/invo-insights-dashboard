@@ -1,4 +1,6 @@
+import dataclasses
 import random
+import statistics
 import sys
 import unittest
 from datetime import date, timedelta
@@ -19,10 +21,16 @@ def fixture_profile():
     return gen_pseudo.build_profile(calls, campaigns, locations)
 
 
+DAILY = 300
 PROFILE = fixture_profile()
 END = PROFILE.first_real.date()
 WINDOW = gen_pseudo.Window(END - timedelta(days=gen_pseudo.PSEUDO_DAYS), END)
-CALLS = gen_pseudo.generate(PROFILE, WINDOW)
+BY_DAY = list(gen_pseudo.generate(PROFILE, WINDOW, daily_mean=DAILY))
+CALLS = [r for _, rows in BY_DAY for r in rows]
+
+
+def flatten(days):
+    return [r for _, rows in days for r in rows]
 
 
 def on(day):
@@ -31,10 +39,11 @@ def on(day):
 
 class Generation(unittest.TestCase):
     def test_deterministic(self):
-        self.assertEqual(CALLS, gen_pseudo.generate(PROFILE, WINDOW))
+        self.assertEqual(CALLS, flatten(gen_pseudo.generate(PROFILE, WINDOW, daily_mean=DAILY)))
 
     def test_different_seed_differs(self):
-        self.assertNotEqual(CALLS, gen_pseudo.generate(PROFILE, WINDOW, seed=gen_pseudo.SEED + 1))
+        other = flatten(gen_pseudo.generate(PROFILE, WINDOW, seed=gen_pseudo.SEED + 1, daily_mean=DAILY))
+        self.assertNotEqual(CALLS, other)
 
     def test_history_covers_two_years_and_ends_before_real_data(self):
         self.assertEqual(CALLS[0]["started_at"][:10], WINDOW.start.isoformat())
@@ -72,6 +81,41 @@ class Generation(unittest.TestCase):
         first = [r for r in CALLS if r["started_at"] < "2024-11-01"]
         last = [r for r in CALLS if r["started_at"] >= gen_pseudo.stamp(PROFILE.first_real - timedelta(days=61))]
         self.assertGreater(len(last), len(first) * 1.2)
+
+
+class DailyVolume(unittest.TestCase):
+    def test_every_day_stays_within_the_bounds(self):
+        low, high = gen_pseudo.bounds(DAILY)
+        for day, rows in BY_DAY:
+            self.assertTrue(low <= len(rows) <= high, (day, len(rows)))
+
+    def test_average_hits_the_target(self):
+        average = len(CALLS) / len(BY_DAY)
+        self.assertLess(abs(average - DAILY) / DAILY, 0.05)
+
+    def test_weekends_follow_the_day_of_week_profile(self):
+        quiet_weekends = dataclasses.replace(PROFILE, dow_factor=[1, 1, 1, 1, 1, 0.5, 0.2])
+        counts = [(day, len(rows)) for day, rows in gen_pseudo.generate(quiet_weekends, WINDOW, daily_mean=DAILY)]
+        weekday = [n for day, n in counts if day.weekday() < 5]
+        weekend = [n for day, n in counts if day.weekday() >= 5]
+        self.assertLess(statistics.mean(weekend), statistics.mean(weekday) * 0.4)
+
+    def test_days_vary(self):
+        counts = [len(rows) for _, rows in BY_DAY]
+        self.assertGreater(statistics.pstdev(counts) / statistics.mean(counts), 0.1)
+
+    def test_quarter_end_is_busier_than_mid_quarter(self):
+        quarter_end = [
+            len(rows) for day, rows in BY_DAY if day.month in gen_pseudo.QUARTER_END_MONTHS and day.day >= 25
+        ]
+        mid_quarter = [
+            len(rows) for day, rows in BY_DAY if day.month in gen_pseudo.QUARTER_END_MONTHS and 10 <= day.day < 20
+        ]
+        self.assertGreater(statistics.mean(quarter_end), statistics.mean(mid_quarter) * 1.02)
+
+    def test_peak_days_exceed_the_mean(self):
+        counts = [len(rows) for _, rows in BY_DAY]
+        self.assertGreater(max(counts), DAILY * 1.2)
 
 
 class Phasing(unittest.TestCase):

@@ -1,6 +1,7 @@
 param(
     [switch]$Pseudo,
-    [switch]$PseudoOnly
+    [switch]$PseudoOnly,
+    [int]$PseudoDailyCalls = 10000
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,7 +47,7 @@ if (-not $PseudoOnly) {
     if ($LASTEXITCODE -ne 0) { throw "load failed" }
 }
 if ($Pseudo -or $PseudoOnly) {
-    & (Find-Python) scripts/gen_pseudo.py
+    & (Find-Python) scripts/gen_pseudo.py --daily-mean $PseudoDailyCalls
     if ($LASTEXITCODE -ne 0) { throw "pseudo data generation failed" }
     psql -v ON_ERROR_STOP=1 -f sql/02_load_pseudo.sql
     if ($LASTEXITCODE -ne 0) { throw "pseudo load failed" }
