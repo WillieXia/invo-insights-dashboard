@@ -48,17 +48,24 @@ def test_latest_call_from_stored_values_equals_live(client, monkeypatch, include
 def test_filters_are_cached_until_the_version_changes(client, monkeypatch):
     _trusted(monkeypatch, True)
     first = queries.get_filter_options(True)
-    assert queries.get_filter_options(True) is first
-    real = queries.get_filter_options(False)
-    assert real is not first
-    assert queries.get_filter_options(True) is first
-    with cursor() as cur:
-        version = calls_meta.stored(cur)["version"]
+    version = queries._filter_cache[True][0]
+    queries._filter_cache[True] = (version, {"cached": True})
+    assert queries.get_filter_options(True) == {"cached": True}
+    assert queries.get_filter_options(False) != {"cached": True}
     current = calls_meta.current
     monkeypatch.setattr(calls_meta, "current", lambda cur: {**current(cur), "version": version + 1})
-    fresh = queries.get_filter_options(True)
-    assert fresh is not first
-    assert fresh == first
+    assert queries.get_filter_options(True) == first
+
+
+def test_callers_cannot_change_the_cached_filters(client, monkeypatch):
+    _trusted(monkeypatch, True)
+    first = queries.get_filter_options(True)
+    expected = len(first["sources"])
+    first["sources"].clear()
+    second = queries.get_filter_options(True)
+    second["locations"].clear()
+    assert len(queries.get_filter_options(True)["sources"]) == expected
+    assert queries.get_filter_options(True)["locations"]
 
 
 def test_untrusted_values_are_read_live_and_not_cached(client, monkeypatch):
@@ -95,3 +102,15 @@ def test_diagnostics_flags_drifted_meta(client, monkeypatch):
     status = queries.get_rollup_status()
     assert status["ok"] is False
     assert "calls_meta" in status["message"]
+
+
+def test_a_missing_calls_meta_only_fails_the_meta_check(client, monkeypatch):
+    monkeypatch.setattr(reconcile, "_state", reconcile.State())
+    monkeypatch.setattr(
+        reconcile, "RECONCILE_WITH_META_SQL", reconcile.RECONCILE_WITH_META_SQL.replace("calls_meta m", "calls_metax m")
+    )
+    monkeypatch.setattr(reconcile, "_meta_missing", lambda error: True)
+    state = reconcile.run_once()
+    assert state.error is None
+    assert state.days_checked > 0
+    assert state.meta_matches is False

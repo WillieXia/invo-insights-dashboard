@@ -458,7 +458,7 @@ def test_reconciliation_survives_unexpected_errors(monkeypatch):
 
 def test_database_errors_are_not_shown_verbatim(monkeypatch, client):
     monkeypatch.setattr(reconcile, "_state", reconcile.State())
-    monkeypatch.setattr(reconcile, "RECONCILE_SQL", "SELECT secret_column FROM no_such_table")
+    monkeypatch.setattr(reconcile, "RECONCILE_WITH_META_SQL", "SELECT secret_column FROM no_such_table")
     state = reconcile.run_once()
     assert state.error == "UndefinedTable (details in the server log)"
     assert "no_such_table" not in state.error
@@ -466,7 +466,7 @@ def test_database_errors_are_not_shown_verbatim(monkeypatch, client):
 
 def test_stop_cancels_a_running_reconciliation(monkeypatch, client):
     monkeypatch.setattr(reconcile, "_state", reconcile.State())
-    monkeypatch.setattr(reconcile, "RECONCILE_SQL", "SELECT pg_sleep(60)")
+    monkeypatch.setattr(reconcile, "RECONCILE_WITH_META_SQL", "SELECT pg_sleep(60)")
     runner = threading.Thread(target=reconcile.run_once)
     runner.start()
     deadline = time.monotonic() + 5

@@ -226,6 +226,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
 DECLARE
     cols constant text := 'started_at, is_pseudo, campaign_id';
     changed text;
+    unchanged boolean;
     d record;
     m record;
     new_real bigint;
@@ -246,6 +247,11 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         changed := format('SELECT %s, -1 AS sign FROM old_rows', cols);
     ELSE
+        EXECUTE format('SELECT NOT EXISTS (SELECT %1$s FROM new_rows EXCEPT ALL SELECT %1$s FROM old_rows)', cols)
+            INTO unchanged;
+        IF unchanged THEN
+            RETURN NULL;
+        END IF;
         changed := format('SELECT %1$s, 1 AS sign FROM new_rows UNION ALL SELECT %1$s, -1 FROM old_rows', cols);
     END IF;
     EXECUTE format($q$
@@ -367,7 +373,9 @@ BEGIN
         FOR EACH STATEMENT EXECUTE FUNCTION calls_meta_bump();
 
     INSERT INTO calls_meta (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
-    PERFORM calls_meta_recompute();
+    IF FOUND THEN
+        PERFORM calls_meta_recompute();
+    END IF;
 
     PERFORM set_config('invo.rollup_rebuild', 'off', true);
 END

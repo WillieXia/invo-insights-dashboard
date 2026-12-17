@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -152,7 +153,7 @@ def get_filter_options(include_pseudo: bool) -> dict:
         version = meta["version"]
         cached = _filter_cache.get(include_pseudo)
         if version is not None and cached is not None and cached[0] == version:
-            return cached[1]
+            return deepcopy(cached[1])
         unattributed = meta["unattributed_any" if include_pseudo else "unattributed_real"]
         cur.execute(
             sql.SQL(
@@ -180,7 +181,7 @@ def get_filter_options(include_pseudo: bool) -> dict:
         "has_pseudo": bool(meta["has_pseudo"]),
     }
     if version is not None:
-        _filter_cache[include_pseudo] = (version, options)
+        _filter_cache[include_pseudo] = (version, deepcopy(options))
     return options
 
 

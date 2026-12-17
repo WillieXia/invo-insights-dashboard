@@ -18,12 +18,31 @@ GRAIN_HASH = (
     "hashtextextended(concat_ws('|', COALESCE(campaign_id, '~'), location_id, COALESCE(outcome, '~'), "
     "answered, COALESCE(agent_id, '~')), 0)::numeric"
 )
-RECONCILE_SQL = f"""
-WITH c AS (
+LIVE_META = """
+    SELECT min(first_at) AS first_call, max(last_at) AS last_call,
+           min(first_at) FILTER (WHERE NOT is_pseudo) AS first_real,
+           max(last_at) FILTER (WHERE NOT is_pseudo) AS last_real,
+           COALESCE(sum(calls) FILTER (WHERE NOT is_pseudo), 0)::bigint AS real_calls,
+           COALESCE(sum(calls) FILTER (WHERE is_pseudo), 0)::bigint AS pseudo_calls,
+           COALESCE(sum(unattributed) FILTER (WHERE NOT is_pseudo), 0)::bigint AS unattributed_real_calls,
+           COALESCE(sum(unattributed) FILTER (WHERE is_pseudo), 0)::bigint AS unattributed_pseudo_calls
+    FROM c
+"""
+META_MATCHES = """
+    SELECT (m.first_call, m.last_call, m.first_real, m.last_real, m.real_calls, m.pseudo_calls,
+            m.unattributed_real_calls, m.unattributed_pseudo_calls)
+               IS NOT DISTINCT FROM (l.first_call, l.last_call, l.first_real, l.last_real, l.real_calls,
+                                     l.pseudo_calls, l.unattributed_real_calls, l.unattributed_pseudo_calls) AS matches
+    FROM (SELECT true AS id) k LEFT JOIN calls_meta m ON m.id CROSS JOIN live l
+"""
+CALLS_BY_DAY = f"""
+c AS (
     SELECT (started_at AT TIME ZONE 'UTC')::date AS day, is_pseudo, count(*) AS calls,
            COALESCE(sum(revenue_usd), 0) AS revenue,
            sum({GRAIN_HASH}) AS grain,
-           COALESCE(sum({GRAIN_HASH} * revenue_usd), 0) AS grain_revenue
+           COALESCE(sum({GRAIN_HASH} * revenue_usd), 0) AS grain_revenue,
+           min(started_at) AS first_at, max(started_at) AS last_at,
+           count(*) FILTER (WHERE campaign_id IS NULL) AS unattributed
     FROM calls GROUP BY 1, 2
 ),
 d AS (
@@ -31,31 +50,24 @@ d AS (
            sum({GRAIN_HASH} * calls) AS grain,
            sum({GRAIN_HASH} * revenue) AS grain_revenue
     FROM calls_daily GROUP BY 1, 2
-)
+)"""
+DAY_ROWS = """
 SELECT day, is_pseudo,
        COALESCE(c.calls, 0) AS calls, COALESCE(d.calls, 0) AS rolled,
        (c.calls, c.revenue, c.grain, c.grain_revenue)
-           IS NOT DISTINCT FROM (d.calls, d.revenue, d.grain, d.grain_revenue) AS matches
+           IS NOT DISTINCT FROM (d.calls, d.revenue, d.grain, d.grain_revenue) AS matches{meta}
 FROM c FULL JOIN d USING (day, is_pseudo)
 """
-META_CHECK_SQL = """
-SELECT (m.first_call, m.last_call, m.first_real, m.last_real, m.real_calls, m.pseudo_calls,
-        m.unattributed_real_calls, m.unattributed_pseudo_calls)
-           IS NOT DISTINCT FROM (c.first_call, c.last_call, c.first_real, c.last_real, c.real_calls, c.pseudo_calls,
-                                 c.unattributed_real_calls, c.unattributed_pseudo_calls) AS matches
-FROM (SELECT true AS id) k
-LEFT JOIN calls_meta m ON m.id
-CROSS JOIN (
-    SELECT min(started_at) AS first_call, max(started_at) AS last_call,
-           min(started_at) FILTER (WHERE NOT is_pseudo) AS first_real,
-           max(started_at) FILTER (WHERE NOT is_pseudo) AS last_real,
-           count(*) FILTER (WHERE NOT is_pseudo) AS real_calls,
-           count(*) FILTER (WHERE is_pseudo) AS pseudo_calls,
-           count(*) FILTER (WHERE campaign_id IS NULL AND NOT is_pseudo) AS unattributed_real_calls,
-           count(*) FILTER (WHERE campaign_id IS NULL AND is_pseudo) AS unattributed_pseudo_calls
-    FROM calls
-) c
-"""
+RECONCILE_SQL = f"WITH {CALLS_BY_DAY}{DAY_ROWS.format(meta='')}"
+RECONCILE_WITH_META_SQL = (
+    f"WITH {CALLS_BY_DAY},\nlive AS ({LIVE_META}),\nmeta AS ({META_MATCHES})"
+    f"{DAY_ROWS.format(meta=', (SELECT matches FROM meta) AS meta_matches')}"
+)
+EMPTY_META_SQL = (
+    "SELECT NOT EXISTS (SELECT 1 FROM calls) AND EXISTS (SELECT 1 FROM calls_meta WHERE id AND first_call IS NULL "
+    "AND real_calls = 0 AND pseudo_calls = 0 AND unattributed_real_calls = 0 AND unattributed_pseudo_calls = 0) "
+    "AS matches"
+)
 
 
 DEFAULT_INTERVAL_SECONDS = 1800.0
@@ -112,9 +124,7 @@ def run_once() -> State:
                 _active = cur.connection
             try:
                 cur.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
-                cur.execute(RECONCILE_SQL)
-                rows = cur.fetchall()
-                meta_matches, meta_error = _check_meta(cur)
+                rows, meta_matches, meta_error = _reconcile(cur)
             finally:
                 with _lock:
                     _active = None
@@ -139,16 +149,33 @@ def run_once() -> State:
     return snapshot()
 
 
-def _check_meta(cur) -> tuple[bool | None, str | None]:
+def _meta_missing(error: psycopg.errors.UndefinedTable) -> bool:
+    return '"calls_meta"' in (error.diag.message_primary or "")
+
+
+def _reconcile(cur) -> tuple[list, bool | None, str | None]:
     try:
         with cur.connection.transaction():
-            cur.execute(META_CHECK_SQL)
-            return bool(cur.fetchone()["matches"]), None
-    except psycopg.errors.UndefinedTable:
-        return False, None
+            cur.execute(RECONCILE_WITH_META_SQL)
+            rows = cur.fetchall()
+    except psycopg.errors.UndefinedTable as error:
+        if not _meta_missing(error):
+            raise
+        cur.execute(RECONCILE_SQL)
+        return cur.fetchall(), False, None
+    if rows:
+        return rows, bool(rows[0]["meta_matches"]), None
+    try:
+        with cur.connection.transaction():
+            cur.execute(EMPTY_META_SQL)
+            return rows, bool(cur.fetchone()["matches"]), None
+    except psycopg.errors.UndefinedTable as error:
+        if not _meta_missing(error):
+            raise
+        return rows, False, None
     except psycopg.Error as error:
         log.warning("calls_meta check failed: %s", describe(error))
-        return None, public_error(error)
+        return rows, None, public_error(error)
 
 
 def is_verified(state: State, now: datetime | None = None) -> bool:

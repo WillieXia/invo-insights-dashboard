@@ -133,9 +133,13 @@ BEGIN
     END IF;
     SELECT string_agg(s.step, ', ') INTO bad
     FROM (SELECT step, meta_version, lag(meta_version) OVER (ORDER BY ord) AS previous FROM rollup_steps) s
-    WHERE s.previous IS NOT NULL AND s.meta_version <= s.previous;
+    WHERE s.previous IS NOT NULL AND s.step <> 'no-op update' AND s.meta_version <= s.previous;
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'calls_meta version did not advance after: %', bad;
+    END IF;
+    IF (SELECT meta_version <> lag FROM (SELECT step, meta_version, lag(meta_version) OVER (ORDER BY ord)
+                                         FROM rollup_steps) s WHERE step = 'no-op update') THEN
+        RAISE EXCEPTION 'an update that changed no filter values still bumped the calls_meta version';
     END IF;
     IF (SELECT rolled FROM rollup_steps WHERE step = 'loaded') = 0 THEN
         RAISE EXCEPTION 'calls_daily was empty before the check started';
