@@ -67,7 +67,7 @@ export function SourceBreakdown({ metric, rows, title }: { metric: SourceMetric;
       ) : (
         <div className="source-pie">
           <div className="source-pie-chart">
-            <ResponsiveContainer width="100%" height={270}>
+            <ResponsiveContainer width="100%" height={180}>
               <PieChart>
                 <Pie data={slices} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="92%" paddingAngle={1} isAnimationActive={false}>
                   {slices.map((s) => (

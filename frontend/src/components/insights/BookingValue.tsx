@@ -59,7 +59,6 @@ export function QualifiedPool({ sources }: { sources: SourceQuality[] | null }) 
       }
       loading={sources === null}
       empty={rows.length === 0}
-      wide
       actions={
         <div className="segmented" role="group" aria-label="Share of qualified callers who would book">
           {ASSUMPTIONS.map((a) => (

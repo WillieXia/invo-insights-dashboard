@@ -1969,7 +1969,7 @@ td.is-loss {
 
 .funnel-detail-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
   gap: 20px;
   align-items: stretch;
 }
@@ -1981,7 +1981,7 @@ td.is-loss {
 
 .source-pie {
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr);
+  grid-template-columns: 180px minmax(0, 1fr);
   align-items: center;
   gap: 20px;
 }
