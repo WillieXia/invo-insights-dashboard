@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 
 import psycopg
@@ -69,7 +70,7 @@ def _both(monkeypatch, fn, *args):
     used = _spy(monkeypatch)
     fast = fn(*args)
     assert used and all(used)
-    monkeypatch.setattr(queries, "_use_rollup", lambda wanted: False)
+    monkeypatch.setattr(queries, "_use_rollup", lambda cur, wanted: False)
     used.clear()
     slow = fn(*args)
     assert used and not any(used)
@@ -128,10 +129,16 @@ def test_rollup_status_is_reported_on_diagnostics(client):
     assert "rollup" in body["rollup"]["message"].lower()
 
 
+class _Connection:
+    def transaction(self):
+        return nullcontext()
+
+
 class _Cursor:
     def __init__(self, rows=None, error=None):
         self.rows = rows
         self.error = error
+        self.connection = _Connection()
 
     def execute(self, *_):
         if self.error:
@@ -203,7 +210,7 @@ def test_unhealthy_rollup_falls_back_to_calls(monkeypatch, client, granularity):
         "history": queries.get_history(f, granularity),
     }
     used = _spy(monkeypatch)
-    monkeypatch.setattr(queries, "get_rollup_status", lambda: {"ok": False, "message": "broken"})
+    monkeypatch.setattr(queries, "_check_rollup", lambda cur: {"ok": False, "message": "broken"})
     actual = {
         "summary": queries.get_summary(f),
         "offices": queries.get_offices(f),
@@ -218,3 +225,44 @@ def test_unrolled_path_never_reads_the_rollup(client):
     _, base, _ = queries._scope(f, False)
     with cursor() as cur:
         assert "calls_daily" not in base.as_string(cur.connection)
+
+
+@pytest.mark.parametrize(
+    "row,problem",
+    [
+        ({"calls_day": None, "rollup_day": date(2026, 8, 31)}, "but calls has none"),
+        ({"calls_day": date(2026, 8, 30), "rollup_day": date(2026, 8, 31)}, "but calls ends 2026-08-30"),
+        ({"calls_day": date(2026, 8, 31), "rollup_day": None}, "has no pseudo rows"),
+    ],
+)
+def test_rollup_status_flags_any_mismatch(monkeypatch, row, problem):
+    rows = [
+        {"is_pseudo": False, "calls_day": date(2026, 10, 30), "rollup_day": date(2026, 10, 30)},
+        {"is_pseudo": True, **row},
+    ]
+    status = _status(monkeypatch, rows=rows)
+    assert status["ok"] is False
+    assert problem in status["message"]
+
+
+def test_failed_check_leaves_the_query_connection_usable(monkeypatch, client):
+    monkeypatch.setattr(queries, "ROLLUP_CHECK", "SELECT 1 / 0")
+    with cursor() as cur:
+        status = queries._check_rollup(cur)
+        cur.execute("SELECT 1 AS ok")
+        assert one(cur)["ok"] == 1
+    assert status["ok"] is False
+    assert "Could not check" in status["message"]
+
+
+def test_rollup_queries_share_one_connection(monkeypatch, client):
+    checkouts = []
+    real = queries.cursor
+
+    def counting():
+        checkouts.append(1)
+        return real()
+
+    monkeypatch.setattr(queries, "cursor", counting)
+    queries.get_summary(_filters(*RANGES[0], {"include_pseudo": True}))
+    assert len(checkouts) == 1

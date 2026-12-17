@@ -58,8 +58,8 @@ def _rollup_window(f: Filters) -> dict:
     return {"rs": first.date(), "re": last.date(), "lo_end": first, "hi_start": last}
 
 
-def _use_rollup(wanted: bool) -> bool:
-    return wanted and get_rollup_status()["ok"]
+def _use_rollup(cur, wanted: bool) -> bool:
+    return wanted and _check_rollup(cur)["ok"]
 
 
 def _scope(f: Filters, rollup: bool) -> tuple[sql.Composable, sql.Composable, dict]:
@@ -195,18 +195,18 @@ ROLLUP_FIX = "Run sql/02_rollup.sql (or reload) so calls_daily matches calls."
 
 def _rollup_problem(r: dict) -> str | None:
     kind = "pseudo" if r["is_pseudo"] else "real"
-    if r["calls_day"] is None:
+    if r["calls_day"] == r["rollup_day"]:
         return None
     if r["rollup_day"] is None:
         return f"calls_daily has no {kind} rows but calls does."
-    if r["rollup_day"] < r["calls_day"]:
-        return f"calls_daily {kind} rows end {r['rollup_day']} but calls runs to {r['calls_day']}."
-    return None
+    if r["calls_day"] is None:
+        return f"calls_daily has {kind} rows but calls has none."
+    return f"calls_daily {kind} rows end {r['rollup_day']} but calls ends {r['calls_day']}."
 
 
-def get_rollup_status() -> dict:
+def _check_rollup(cur) -> dict:
     try:
-        with cursor() as cur:
+        with cur.connection.transaction():
             cur.execute(ROLLUP_CHECK)
             rows = cur.fetchall()
     except UndefinedTable:
@@ -227,19 +227,28 @@ def get_rollup_status() -> dict:
     return {"ok": True, "message": f"Daily rollup is current through {max(days)}."}
 
 
+def get_rollup_status() -> dict:
+    try:
+        with cursor() as cur:
+            return _check_rollup(cur)
+    except psycopg.Error as error:
+        return {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
+
+
 def get_summary(f: Filters) -> dict:
-    where, base, params = _scope(f, _use_rollup(True))
-    query = sql.SQL(
-        """
-        SELECT COALESCE(sum(c.n), 0)::bigint AS calls,
-               COALESCE(sum(c.n) FILTER (WHERE c.answered), 0)::bigint AS answered,
-               {booked},
-               COALESCE(sum(c.n) FILTER (WHERE {outcome} = 'qualified_lead'), 0)::bigint AS qualified_leads,
-               COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
-        {base} WHERE {where}
-        """
-    ).format(booked=_outcome_count("booked"), outcome=OUTCOME_EXPR, base=base, where=where)
     with cursor() as cur:
+        rollup = _use_rollup(cur, True)
+        where, base, params = _scope(f, rollup)
+        query = sql.SQL(
+            """
+            SELECT COALESCE(sum(c.n), 0)::bigint AS calls,
+                   COALESCE(sum(c.n) FILTER (WHERE c.answered), 0)::bigint AS answered,
+                   {booked},
+                   COALESCE(sum(c.n) FILTER (WHERE {outcome} = 'qualified_lead'), 0)::bigint AS qualified_leads,
+                   COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
+            {base} WHERE {where}
+            """
+        ).format(booked=_outcome_count("booked"), outcome=OUTCOME_EXPR, base=base, where=where)
         cur.execute(query, params)
         r = one(cur)
     return {
@@ -257,254 +266,254 @@ def get_summary(f: Filters) -> dict:
 
 
 def get_outcomes_by_source(f: Filters) -> list[dict]:
-    rollup = _use_rollup(True)
-    where, base, params = _scope(f, rollup)
-    ctes, spend_params = _spend_ctes(f, rollup)
-    query = sql.SQL(
-        """
-        WITH {ctes},
-        source_spend AS (SELECT campaign_id, sum(spend) AS spend FROM allocated GROUP BY 1),
-        matched AS (
-            SELECT {source_id} AS source_id,
-                   COALESCE(max(cm.name), {unattributed}) AS source,
-                   COALESCE(max(cm.channel), 'unattributed') AS channel,
-                   COALESCE(sum(c.n), 0)::bigint AS total,
-                   COALESCE(sum(c.n) FILTER (WHERE c.answered), 0)::bigint AS answered,
-                   {counts},
-                   COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
-            {base} WHERE {where}
-            GROUP BY 1
-        )
-        SELECT COALESCE(m.source_id, ss.campaign_id) AS source_id,
-               COALESCE(m.source, cm.name) AS source,
-               COALESCE(m.channel, cm.channel) AS channel,
-               COALESCE(m.total, 0) AS total,
-               COALESCE(m.answered, 0) AS answered,
-               {zeroed},
-               COALESCE(m.revenue, 0)::float8 AS revenue,
-               COALESCE(ss.spend, 0)::float8 AS spend
-        FROM matched m
-        FULL JOIN source_spend ss ON ss.campaign_id = m.source_id
-        LEFT JOIN campaigns cm ON cm.campaign_id = ss.campaign_id
-        ORDER BY total DESC, source
-        """
-    ).format(
-        ctes=ctes,
-        source_id=SOURCE_ID_EXPR,
-        unattributed=sql.Literal(UNATTRIBUTED),
-        counts=sql.SQL(", ").join(_outcome_count(o) for o in OUTCOMES),
-        zeroed=sql.SQL(", ").join(sql.SQL("COALESCE(m.{0}, 0) AS {0}").format(sql.Identifier(o)) for o in OUTCOMES),
-        base=base,
-        where=where,
-    )
-    params = {**spend_params, **params}
     with cursor() as cur:
+        rollup = _use_rollup(cur, True)
+        where, base, params = _scope(f, rollup)
+        ctes, spend_params = _spend_ctes(f, rollup)
+        query = sql.SQL(
+            """
+            WITH {ctes},
+            source_spend AS (SELECT campaign_id, sum(spend) AS spend FROM allocated GROUP BY 1),
+            matched AS (
+                SELECT {source_id} AS source_id,
+                       COALESCE(max(cm.name), {unattributed}) AS source,
+                       COALESCE(max(cm.channel), 'unattributed') AS channel,
+                       COALESCE(sum(c.n), 0)::bigint AS total,
+                       COALESCE(sum(c.n) FILTER (WHERE c.answered), 0)::bigint AS answered,
+                       {counts},
+                       COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue
+                {base} WHERE {where}
+                GROUP BY 1
+            )
+            SELECT COALESCE(m.source_id, ss.campaign_id) AS source_id,
+                   COALESCE(m.source, cm.name) AS source,
+                   COALESCE(m.channel, cm.channel) AS channel,
+                   COALESCE(m.total, 0) AS total,
+                   COALESCE(m.answered, 0) AS answered,
+                   {zeroed},
+                   COALESCE(m.revenue, 0)::float8 AS revenue,
+                   COALESCE(ss.spend, 0)::float8 AS spend
+            FROM matched m
+            FULL JOIN source_spend ss ON ss.campaign_id = m.source_id
+            LEFT JOIN campaigns cm ON cm.campaign_id = ss.campaign_id
+            ORDER BY total DESC, source
+            """
+        ).format(
+            ctes=ctes,
+            source_id=SOURCE_ID_EXPR,
+            unattributed=sql.Literal(UNATTRIBUTED),
+            counts=sql.SQL(", ").join(_outcome_count(o) for o in OUTCOMES),
+            zeroed=sql.SQL(", ").join(sql.SQL("COALESCE(m.{0}, 0) AS {0}").format(sql.Identifier(o)) for o in OUTCOMES),
+            base=base,
+            where=where,
+        )
+        params = {**spend_params, **params}
         cur.execute(query, params)
         return cur.fetchall()
 
 
 def get_offices(f: Filters) -> list[dict]:
-    rollup = _use_rollup(True)
-    where, base, params = _scope(f, rollup)
-    ctes, spend_params = _spend_ctes(f, rollup)
-    query = sql.SQL(
-        """
-        WITH {ctes},
-        office_spend AS (SELECT location_id, sum(spend) AS spend FROM allocated GROUP BY 1),
-        metrics AS (
-            SELECT c.location_id,
-                   COALESCE(sum(c.n), 0)::bigint AS calls,
-                   COALESCE(sum(c.n) FILTER (WHERE c.answered), 0)::bigint AS answered,
-                   {booked},
-                   COALESCE(sum(c.n) FILTER (WHERE {outcome} = 'qualified_lead'), 0)::bigint AS qualified_leads,
-                   COALESCE(sum(c.n) FILTER (WHERE {outcome} = 'missed'), 0)::bigint AS missed,
-                   COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue,
-                   COALESCE(
-                       sum(c.n) FILTER (WHERE {outcome} = 'booked' AND cm.daily_budget_usd > 0), 0
-                   )::bigint AS paid_booked,
-                   COALESCE(sum(c.revenue_usd) FILTER (WHERE cm.daily_budget_usd > 0), 0)::float8 AS paid_revenue,
-                   count(DISTINCT c.agent_id) AS agents
-            {base} WHERE {where}
-            GROUP BY 1
-        )
-        SELECT l.location_id, l.name, l.timezone,
-               COALESCE(m.calls, 0) AS calls,
-               COALESCE(m.answered, 0) AS answered,
-               COALESCE(m.booked, 0) AS booked,
-               COALESCE(m.qualified_leads, 0) AS qualified_leads,
-               COALESCE(m.missed, 0) AS missed,
-               COALESCE(m.revenue, 0)::float8 AS revenue,
-               COALESCE(m.paid_booked, 0) AS paid_booked,
-               COALESCE(m.paid_revenue, 0)::float8 AS paid_revenue,
-               COALESCE(os.spend, 0)::float8 AS spend,
-               COALESCE(m.agents, 0) AS agents
-        FROM locations l
-        LEFT JOIN metrics m ON m.location_id = l.location_id
-        LEFT JOIN office_spend os ON os.location_id = l.location_id
-        WHERE m.location_id IS NOT NULL OR os.location_id IS NOT NULL
-        ORDER BY revenue DESC, l.name
-        """
-    ).format(
-        ctes=ctes,
-        booked=_outcome_count("booked"),
-        outcome=OUTCOME_EXPR,
-        base=base,
-        where=where,
-    )
     with cursor() as cur:
+        rollup = _use_rollup(cur, True)
+        where, base, params = _scope(f, rollup)
+        ctes, spend_params = _spend_ctes(f, rollup)
+        query = sql.SQL(
+            """
+            WITH {ctes},
+            office_spend AS (SELECT location_id, sum(spend) AS spend FROM allocated GROUP BY 1),
+            metrics AS (
+                SELECT c.location_id,
+                       COALESCE(sum(c.n), 0)::bigint AS calls,
+                       COALESCE(sum(c.n) FILTER (WHERE c.answered), 0)::bigint AS answered,
+                       {booked},
+                       COALESCE(sum(c.n) FILTER (WHERE {outcome} = 'qualified_lead'), 0)::bigint AS qualified_leads,
+                       COALESCE(sum(c.n) FILTER (WHERE {outcome} = 'missed'), 0)::bigint AS missed,
+                       COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue,
+                       COALESCE(
+                           sum(c.n) FILTER (WHERE {outcome} = 'booked' AND cm.daily_budget_usd > 0), 0
+                       )::bigint AS paid_booked,
+                       COALESCE(sum(c.revenue_usd) FILTER (WHERE cm.daily_budget_usd > 0), 0)::float8 AS paid_revenue,
+                       count(DISTINCT c.agent_id) AS agents
+                {base} WHERE {where}
+                GROUP BY 1
+            )
+            SELECT l.location_id, l.name, l.timezone,
+                   COALESCE(m.calls, 0) AS calls,
+                   COALESCE(m.answered, 0) AS answered,
+                   COALESCE(m.booked, 0) AS booked,
+                   COALESCE(m.qualified_leads, 0) AS qualified_leads,
+                   COALESCE(m.missed, 0) AS missed,
+                   COALESCE(m.revenue, 0)::float8 AS revenue,
+                   COALESCE(m.paid_booked, 0) AS paid_booked,
+                   COALESCE(m.paid_revenue, 0)::float8 AS paid_revenue,
+                   COALESCE(os.spend, 0)::float8 AS spend,
+                   COALESCE(m.agents, 0) AS agents
+            FROM locations l
+            LEFT JOIN metrics m ON m.location_id = l.location_id
+            LEFT JOIN office_spend os ON os.location_id = l.location_id
+            WHERE m.location_id IS NOT NULL OR os.location_id IS NOT NULL
+            ORDER BY revenue DESC, l.name
+            """
+        ).format(
+            ctes=ctes,
+            booked=_outcome_count("booked"),
+            outcome=OUTCOME_EXPR,
+            base=base,
+            where=where,
+        )
         cur.execute(query, {**spend_params, **params})
         return cur.fetchall()
 
 
 def get_volume(f: Filters, granularity: str) -> list[dict]:
-    rollup = _use_rollup(granularity == "day")
-    where, base, params = _scope(f, rollup)
-    step = "1 hour" if granularity == "hour" else "1 day"
-    params.update({"gran": granularity, "step": step})
-    query = sql.SQL(
-        """
-        WITH f AS (
-            SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
-                   c.answered AS answered,
-                   {outcome} AS outcome,
-                   c.n
-            {base} WHERE {where}
-        ),
-        b AS (
-            SELECT generate_series(
-                date_trunc(%(gran)s, %(start)s::timestamptz),
-                date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
-                %(step)s::interval
-            ) AS bucket
-        )
-        SELECT b.bucket,
-               COALESCE(sum(f.n), 0)::bigint AS calls,
-               COALESCE(sum(f.n) FILTER (WHERE f.answered), 0)::bigint AS answered,
-               {counts}
-        FROM b LEFT JOIN f ON f.bucket = b.bucket
-        GROUP BY b.bucket
-        ORDER BY b.bucket
-        """
-    ).format(
-        outcome=OUTCOME_EXPR,
-        base=base,
-        where=where,
-        counts=sql.SQL(", ").join(
-            sql.SQL("COALESCE(sum(f.n) FILTER (WHERE f.outcome = {}), 0)::bigint AS {}").format(
-                sql.Literal(o), sql.Identifier(o)
-            )
-            for o in OUTCOMES
-        ),
-    )
     with cursor() as cur:
+        rollup = _use_rollup(cur, granularity == "day")
+        where, base, params = _scope(f, rollup)
+        step = "1 hour" if granularity == "hour" else "1 day"
+        params.update({"gran": granularity, "step": step})
+        query = sql.SQL(
+            """
+            WITH f AS (
+                SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
+                       c.answered AS answered,
+                       {outcome} AS outcome,
+                       c.n
+                {base} WHERE {where}
+            ),
+            b AS (
+                SELECT generate_series(
+                    date_trunc(%(gran)s, %(start)s::timestamptz),
+                    date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
+                    %(step)s::interval
+                ) AS bucket
+            )
+            SELECT b.bucket,
+                   COALESCE(sum(f.n), 0)::bigint AS calls,
+                   COALESCE(sum(f.n) FILTER (WHERE f.answered), 0)::bigint AS answered,
+                   {counts}
+            FROM b LEFT JOIN f ON f.bucket = b.bucket
+            GROUP BY b.bucket
+            ORDER BY b.bucket
+            """
+        ).format(
+            outcome=OUTCOME_EXPR,
+            base=base,
+            where=where,
+            counts=sql.SQL(", ").join(
+                sql.SQL("COALESCE(sum(f.n) FILTER (WHERE f.outcome = {}), 0)::bigint AS {}").format(
+                    sql.Literal(o), sql.Identifier(o)
+                )
+                for o in OUTCOMES
+            ),
+        )
         cur.execute(query, params)
         return cur.fetchall()
 
 
 def get_history(f: Filters, granularity: str) -> list[dict]:
-    rollup = _use_rollup(granularity == "day")
-    where, base, params = _scope(f, rollup)
-    step = "1 hour" if granularity == "hour" else "1 day"
-    params.update({"gran": granularity, "step": step})
-    ctes, spend_params = _spend_ctes(f, rollup)
-    query = sql.SQL(
-        """
-        WITH {ctes},
-        campaign_spend AS (SELECT campaign_id, sum(spend) AS spend FROM allocated GROUP BY 1),
-        rates AS (
-            SELECT s.lo, s.hi, cs.spend / NULLIF(extract(epoch FROM s.hi - s.lo), 0) AS per_second
-            FROM campaign_spend cs
-            JOIN spans s ON s.campaign_id = cs.campaign_id
-        ),
-        f AS (
-            SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
-                   c.answered,
-                   {outcome} AS outcome,
-                   c.n,
-                   c.revenue_usd,
-                   COALESCE(cm.daily_budget_usd > 0, false) AS paid
-            {base} WHERE {where}
-        ),
-        series AS (
-            SELECT generate_series(
-                date_trunc(%(gran)s, %(start)s::timestamptz),
-                date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
-                %(step)s::interval
-            ) AS bucket
-        ),
-        bucket_spend AS (
-            SELECT b.bucket,
-                   sum(r.per_second * extract(epoch FROM
-                       least(b.bucket + %(step)s::interval, r.hi) - greatest(b.bucket, r.lo))) AS spend
-            FROM series b
-            JOIN rates r ON r.lo < b.bucket + %(step)s::interval AND r.hi > b.bucket
-            GROUP BY 1
-        )
-        SELECT b.bucket,
-               COALESCE(sum(f.n), 0)::bigint AS calls,
-               COALESCE(sum(f.n) FILTER (WHERE f.answered), 0)::bigint AS answered,
-               COALESCE(sum(f.n) FILTER (WHERE f.outcome = 'booked'), 0)::bigint AS booked,
-               COALESCE(sum(f.n) FILTER (WHERE f.outcome = 'qualified_lead'), 0)::bigint AS qualified_leads,
-               COALESCE(sum(f.revenue_usd), 0)::float8 AS revenue,
-               COALESCE(sum(f.n) FILTER (WHERE f.paid), 0)::bigint AS paid_calls,
-               COALESCE(sum(f.n) FILTER (WHERE f.paid AND f.outcome = 'booked'), 0)::bigint AS paid_booked,
-               COALESCE(sum(f.revenue_usd) FILTER (WHERE f.paid), 0)::float8 AS paid_revenue,
-               COALESCE(max(bs.spend), 0)::float8 AS spend
-        FROM series b
-        LEFT JOIN f ON f.bucket = b.bucket
-        LEFT JOIN bucket_spend bs ON bs.bucket = b.bucket
-        GROUP BY b.bucket
-        ORDER BY b.bucket
-        """
-    ).format(ctes=ctes, outcome=OUTCOME_EXPR, base=base, where=where)
     with cursor() as cur:
+        rollup = _use_rollup(cur, granularity == "day")
+        where, base, params = _scope(f, rollup)
+        step = "1 hour" if granularity == "hour" else "1 day"
+        params.update({"gran": granularity, "step": step})
+        ctes, spend_params = _spend_ctes(f, rollup)
+        query = sql.SQL(
+            """
+            WITH {ctes},
+            campaign_spend AS (SELECT campaign_id, sum(spend) AS spend FROM allocated GROUP BY 1),
+            rates AS (
+                SELECT s.lo, s.hi, cs.spend / NULLIF(extract(epoch FROM s.hi - s.lo), 0) AS per_second
+                FROM campaign_spend cs
+                JOIN spans s ON s.campaign_id = cs.campaign_id
+            ),
+            f AS (
+                SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
+                       c.answered,
+                       {outcome} AS outcome,
+                       c.n,
+                       c.revenue_usd,
+                       COALESCE(cm.daily_budget_usd > 0, false) AS paid
+                {base} WHERE {where}
+            ),
+            series AS (
+                SELECT generate_series(
+                    date_trunc(%(gran)s, %(start)s::timestamptz),
+                    date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
+                    %(step)s::interval
+                ) AS bucket
+            ),
+            bucket_spend AS (
+                SELECT b.bucket,
+                       sum(r.per_second * extract(epoch FROM
+                           least(b.bucket + %(step)s::interval, r.hi) - greatest(b.bucket, r.lo))) AS spend
+                FROM series b
+                JOIN rates r ON r.lo < b.bucket + %(step)s::interval AND r.hi > b.bucket
+                GROUP BY 1
+            )
+            SELECT b.bucket,
+                   COALESCE(sum(f.n), 0)::bigint AS calls,
+                   COALESCE(sum(f.n) FILTER (WHERE f.answered), 0)::bigint AS answered,
+                   COALESCE(sum(f.n) FILTER (WHERE f.outcome = 'booked'), 0)::bigint AS booked,
+                   COALESCE(sum(f.n) FILTER (WHERE f.outcome = 'qualified_lead'), 0)::bigint AS qualified_leads,
+                   COALESCE(sum(f.revenue_usd), 0)::float8 AS revenue,
+                   COALESCE(sum(f.n) FILTER (WHERE f.paid), 0)::bigint AS paid_calls,
+                   COALESCE(sum(f.n) FILTER (WHERE f.paid AND f.outcome = 'booked'), 0)::bigint AS paid_booked,
+                   COALESCE(sum(f.revenue_usd) FILTER (WHERE f.paid), 0)::float8 AS paid_revenue,
+                   COALESCE(max(bs.spend), 0)::float8 AS spend
+            FROM series b
+            LEFT JOIN f ON f.bucket = b.bucket
+            LEFT JOIN bucket_spend bs ON bs.bucket = b.bucket
+            GROUP BY b.bucket
+            ORDER BY b.bucket
+            """
+        ).format(ctes=ctes, outcome=OUTCOME_EXPR, base=base, where=where)
         cur.execute(query, {**spend_params, **params})
         return cur.fetchall()
 
 
 def get_source_history(f: Filters, granularity: str) -> list[dict]:
-    rollup = _use_rollup(granularity == "day")
-    where, base, params = _scope(f, rollup)
-    step = "1 hour" if granularity == "hour" else "1 day"
-    params.update({"gran": granularity, "step": step})
-    query = sql.SQL(
-        """
-        WITH f AS (
-            SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
-                   {source_id} AS source_id,
-                   {source} AS source,
-                   c.answered,
-                   {outcome} AS outcome,
-                   c.n
-            {base} WHERE {where}
-        ),
-        b AS (
-            SELECT generate_series(
-                date_trunc(%(gran)s, %(start)s::timestamptz),
-                date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
-                %(step)s::interval
-            ) AS bucket
-        ),
-        s AS (SELECT DISTINCT source_id, source FROM f),
-        agg AS (
-            SELECT bucket, source_id,
-                   COALESCE(sum(n), 0)::bigint AS calls,
-                   COALESCE(sum(n) FILTER (WHERE answered), 0)::bigint AS answered,
-                   COALESCE(sum(n) FILTER (WHERE outcome = 'booked'), 0)::bigint AS booked,
-                   COALESCE(sum(n) FILTER (WHERE outcome = 'qualified_lead'), 0)::bigint AS qualified_leads
-            FROM f GROUP BY 1, 2
-        )
-        SELECT b.bucket, s.source_id, s.source,
-               COALESCE(agg.calls, 0) AS calls,
-               COALESCE(agg.answered, 0) AS answered,
-               COALESCE(agg.booked, 0) AS booked,
-               COALESCE(agg.qualified_leads, 0) AS qualified_leads
-        FROM b CROSS JOIN s
-        LEFT JOIN agg ON agg.bucket = b.bucket AND agg.source_id = s.source_id
-        ORDER BY b.bucket, s.source
-        """
-    ).format(source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, outcome=OUTCOME_EXPR, base=base, where=where)
     with cursor() as cur:
+        rollup = _use_rollup(cur, granularity == "day")
+        where, base, params = _scope(f, rollup)
+        step = "1 hour" if granularity == "hour" else "1 day"
+        params.update({"gran": granularity, "step": step})
+        query = sql.SQL(
+            """
+            WITH f AS (
+                SELECT date_trunc(%(gran)s, c.started_at) AS bucket,
+                       {source_id} AS source_id,
+                       {source} AS source,
+                       c.answered,
+                       {outcome} AS outcome,
+                       c.n
+                {base} WHERE {where}
+            ),
+            b AS (
+                SELECT generate_series(
+                    date_trunc(%(gran)s, %(start)s::timestamptz),
+                    date_trunc(%(gran)s, %(end)s::timestamptz - interval '1 second'),
+                    %(step)s::interval
+                ) AS bucket
+            ),
+            s AS (SELECT DISTINCT source_id, source FROM f),
+            agg AS (
+                SELECT bucket, source_id,
+                       COALESCE(sum(n), 0)::bigint AS calls,
+                       COALESCE(sum(n) FILTER (WHERE answered), 0)::bigint AS answered,
+                       COALESCE(sum(n) FILTER (WHERE outcome = 'booked'), 0)::bigint AS booked,
+                       COALESCE(sum(n) FILTER (WHERE outcome = 'qualified_lead'), 0)::bigint AS qualified_leads
+                FROM f GROUP BY 1, 2
+            )
+            SELECT b.bucket, s.source_id, s.source,
+                   COALESCE(agg.calls, 0) AS calls,
+                   COALESCE(agg.answered, 0) AS answered,
+                   COALESCE(agg.booked, 0) AS booked,
+                   COALESCE(agg.qualified_leads, 0) AS qualified_leads
+            FROM b CROSS JOIN s
+            LEFT JOIN agg ON agg.bucket = b.bucket AND agg.source_id = s.source_id
+            ORDER BY b.bucket, s.source
+            """
+        ).format(source_id=SOURCE_ID_EXPR, source=SOURCE_EXPR, outcome=OUTCOME_EXPR, base=base, where=where)
         cur.execute(query, params)
         return cur.fetchall()
 
