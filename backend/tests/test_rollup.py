@@ -323,3 +323,21 @@ def test_calls_changes_are_mirrored_by_triggers(client):
         assert rows[name]["tgenabled"] == "O"
         assert rows[name]["prosecdef"] is True
         assert any(c.startswith("search_path=") for c in rows[name]["proconfig"])
+
+
+def test_direct_rollup_writes_are_guarded(client):
+    with cursor() as cur:
+        cur.execute(
+            "SELECT t.tgenabled, t.tgtype, p.prosecdef FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid "
+            "WHERE t.tgrelid = 'public.calls_daily'::regclass AND t.tgname = 'calls_daily_guard'"
+        )
+        row = one(cur)
+    assert row is not None
+    assert row["tgenabled"] == "O"
+    assert row["prosecdef"] is False
+    per_row = 0b0000001
+    before = 0b0000010
+    insert_delete_update_truncate = 0b0111100
+    assert not row["tgtype"] & per_row
+    assert row["tgtype"] & before
+    assert row["tgtype"] & insert_delete_update_truncate == insert_delete_update_truncate

@@ -56,7 +56,29 @@ TRUNCATE calls;
 SELECT pg_temp.record_step('pipeline truncate');
 RESET ROLE;
 
+CREATE TEMP TABLE rollup_guard (attempt text, blocked boolean);
+DO $$
+DECLARE
+    attempt text;
+BEGIN
+    FOREACH attempt IN ARRAY ARRAY[
+        'DELETE FROM calls_daily WHERE false',
+        'UPDATE calls_daily SET calls = calls WHERE false',
+        'INSERT INTO calls_daily SELECT * FROM calls_daily WHERE false',
+        'TRUNCATE calls_daily'
+    ] LOOP
+        BEGIN
+            EXECUTE attempt;
+            INSERT INTO rollup_guard VALUES (attempt, false);
+        EXCEPTION WHEN raise_exception THEN
+            INSERT INTO rollup_guard VALUES (attempt, true);
+        END;
+    END LOOP;
+END
+$$;
+
 SELECT step, drift, rolled FROM rollup_steps;
+SELECT attempt, blocked FROM rollup_guard;
 
 DO $$
 DECLARE
@@ -68,6 +90,10 @@ BEGIN
     END IF;
     IF (SELECT rolled FROM rollup_steps WHERE step = 'loaded') = 0 THEN
         RAISE EXCEPTION 'calls_daily was empty before the check started';
+    END IF;
+    SELECT string_agg(attempt, ', ') INTO bad FROM rollup_guard WHERE NOT blocked;
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'admin wrote calls_daily directly: %', bad;
     END IF;
     IF (SELECT rolled FROM rollup_steps WHERE step = 'pipeline truncate') <> 0 THEN
         RAISE EXCEPTION 'truncating calls left rows in calls_daily';

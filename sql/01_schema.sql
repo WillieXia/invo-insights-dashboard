@@ -155,8 +155,25 @@ $fn$;
 
 REVOKE ALL ON FUNCTION calls_daily_apply() FROM PUBLIC;
 
+CREATE OR REPLACE FUNCTION calls_daily_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$
+BEGIN
+    IF pg_trigger_depth() > 1 OR current_setting('invo.rollup_rebuild', true) = 'on' THEN
+        RETURN NULL;
+    END IF;
+    RAISE EXCEPTION 'calls_daily is maintained by triggers on calls and cannot be written directly'
+        USING HINT = 'Change calls instead, or rebuild calls_daily with sql/02_rollup.sql.';
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION calls_daily_guard() FROM PUBLIC;
+
 BEGIN;
 LOCK TABLE calls IN SHARE ROW EXCLUSIVE MODE;
+SET LOCAL invo.rollup_rebuild = on;
+
+CREATE OR REPLACE TRIGGER calls_daily_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON calls_daily
+    FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
 
 CREATE OR REPLACE TRIGGER calls_daily_on_insert AFTER INSERT ON calls
     REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
