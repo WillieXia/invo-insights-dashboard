@@ -6,7 +6,6 @@ import {
   Legend,
   Line,
   ReferenceArea,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -22,7 +21,6 @@ import { OutcomesBySourceChart } from "./OutcomesBySource";
 interface Props {
   data: VolumePoint[] | null;
   granularity: Granularity;
-  realStart: string | null;
   sources: SourceOutcomes[] | null;
   busy: boolean;
   sourcesBusy: boolean;
@@ -40,20 +38,9 @@ const BUCKET_MS: Record<Granularity, number> = { hour: 3_600_000, day: 86_400_00
 const count = new Intl.NumberFormat("en-US");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
-function boundaryBucket(data: VolumePoint[], granularity: Granularity, realStart: string | null): string | null {
-  if (!realStart) return null;
-  const at = Date.parse(realStart);
-  const hit = data.find((p) => {
-    const start = Date.parse(p.bucket);
-    return start <= at && at < start + BUCKET_MS[granularity];
-  });
-  return hit && hit.bucket !== data[0].bucket ? hit.bucket : null;
-}
-
-export function CallTrend({ data, granularity, realStart, sources, busy, sourcesBusy }: Props) {
+export function CallTrend({ data, granularity, sources, busy, sourcesBusy }: Props) {
   const [view, setView] = useState<"time" | "source">("time");
   const [hidden, setHidden] = useState<Set<SeriesKey>>(new Set());
-  const boundary = data ? boundaryBucket(data, granularity, realStart) : null;
   const [zoom, setZoom] = useState<{ from: string; to: string } | null>(null);
   const [drag, setDrag] = useState<{ from: string; to: string } | null>(null);
   const [smooth, setSmooth] = useState(false);
@@ -225,15 +212,6 @@ export function CallTrend({ data, granularity, realStart, sources, busy, sources
                 );
               }}
             />
-            {boundary && (
-              <ReferenceLine
-                yAxisId="count"
-                x={boundary}
-                stroke="#e11d48"
-                strokeDasharray="4 4"
-                label={{ value: "Real data starts", position: "insideTopLeft", fontSize: 12, fill: "#e11d48" }}
-              />
-            )}
             <Bar
               yAxisId="count"
               dataKey="calls"

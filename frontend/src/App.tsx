@@ -527,7 +527,6 @@ export default function App() {
           <CallTrend
             data={volume}
             granularity={volumeGranularity}
-            realStart={filters.pseudo ? (loaded?.real_start ?? null) : null}
             sources={bySource && bySource.filter((x) => x.total > 0)}
             busy={volumeBusy}
             sourcesBusy={sourcesBusy}
