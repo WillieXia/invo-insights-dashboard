@@ -20,6 +20,14 @@ BASE = sql.SQL(
     "LEFT JOIN campaigns cm ON cm.campaign_id = c.campaign_id "
     "LEFT JOIN locations l ON l.location_id = c.location_id"
 )
+CALLS_BASE = sql.SQL(
+    "FROM ("
+    "SELECT r.started_at, r.campaign_id, r.location_id, r.outcome, r.answered, r.agent_id, "
+    "r.is_pseudo, r.revenue_usd, 1::bigint AS n FROM calls r"
+    ") c "
+    "LEFT JOIN campaigns cm ON cm.campaign_id = c.campaign_id "
+    "LEFT JOIN locations l ON l.location_id = c.location_id"
+)
 ROLLUP_BASE = sql.SQL(
     "FROM ("
     "SELECT (d.day::timestamp AT TIME ZONE 'UTC') AS started_at, d.campaign_id, d.location_id, d.outcome, "
@@ -37,25 +45,28 @@ ROLLUP_BASE = sql.SQL(
 )
 
 
-def _rollup_window(f: Filters, rollup: bool) -> dict:
+def _rollup_window(f: Filters) -> dict:
     start = f.start.astimezone(UTC)
     end = f.end.astimezone(UTC)
-    day = start.date()
-    empty = {"rs": day, "re": day, "lo_end": f.end, "hi_start": f.end}
-    if not rollup:
-        return empty
     first = start.replace(hour=0, minute=0, second=0, microsecond=0)
     if first < start:
         first += timedelta(days=1)
     last = end.replace(hour=0, minute=0, second=0, microsecond=0)
     if first >= last:
-        return empty
+        day = start.date()
+        return {"rs": day, "re": day, "lo_end": f.end, "hi_start": f.end}
     return {"rs": first.date(), "re": last.date(), "lo_end": first, "hi_start": last}
 
 
-def _scope(f: Filters, rollup: bool = True) -> tuple[sql.Composable, sql.Composable, dict]:
+def _use_rollup(wanted: bool) -> bool:
+    return wanted and get_rollup_status()["ok"]
+
+
+def _scope(f: Filters, rollup: bool) -> tuple[sql.Composable, sql.Composable, dict]:
     where, params = _where(f)
-    return where, ROLLUP_BASE, {**params, **_rollup_window(f, rollup)}
+    if not rollup:
+        return where, CALLS_BASE, params
+    return where, ROLLUP_BASE, {**params, **_rollup_window(f)}
 
 
 def _where(f: Filters) -> tuple[sql.Composable, dict]:
@@ -102,8 +113,8 @@ SPANS = sql.SQL(
 )
 
 
-def _spend_ctes(f: Filters) -> tuple[sql.Composable, dict]:
-    where, base, params = _scope(replace(f, outcomes=(), locations=()))
+def _spend_ctes(f: Filters, rollup: bool) -> tuple[sql.Composable, dict]:
+    where, base, params = _scope(replace(f, outcomes=(), locations=()), rollup)
     params["clock_all"] = f.include_pseudo
     picked = sql.SQL("TRUE")
     if f.locations:
@@ -117,7 +128,7 @@ def _spend_ctes(f: Filters) -> tuple[sql.Composable, dict]:
         "(cm.daily_budget_usd * extract(epoch FROM s.hi - s.lo) / 86400 * p.calls / s.calls)::float8 AS spend "
         "FROM picked p JOIN spans s ON s.campaign_id = p.campaign_id "
         "JOIN campaigns cm ON cm.campaign_id = p.campaign_id)"
-    ).format(base=SPEND_BASE.format(base=ROLLUP_BASE, where=where), spans=SPANS, picked=picked)
+    ).format(base=SPEND_BASE.format(base=base, where=where), spans=SPANS, picked=picked)
     return ctes, params
 
 
@@ -204,7 +215,12 @@ def get_rollup_status() -> dict:
         return {"ok": False, "message": f"Could not check calls_daily: {describe(error)}"}
     problems = [p for p in (_rollup_problem(r) for r in rows) if p]
     if problems:
-        return {"ok": False, "message": " ".join([*problems, "Day-level totals are wrong until fixed.", ROLLUP_FIX])}
+        return {
+            "ok": False,
+            "message": " ".join(
+                [*problems, "Totals are read from calls directly until fixed (slower, still correct).", ROLLUP_FIX]
+            ),
+        }
     days = [r["rollup_day"] for r in rows if r["rollup_day"] is not None]
     if not days:
         return {"ok": True, "message": "No calls loaded."}
@@ -212,7 +228,7 @@ def get_rollup_status() -> dict:
 
 
 def get_summary(f: Filters) -> dict:
-    where, base, params = _scope(f)
+    where, base, params = _scope(f, _use_rollup(True))
     query = sql.SQL(
         """
         SELECT COALESCE(sum(c.n), 0)::bigint AS calls,
@@ -241,8 +257,9 @@ def get_summary(f: Filters) -> dict:
 
 
 def get_outcomes_by_source(f: Filters) -> list[dict]:
-    where, base, params = _scope(f)
-    ctes, spend_params = _spend_ctes(f)
+    rollup = _use_rollup(True)
+    where, base, params = _scope(f, rollup)
+    ctes, spend_params = _spend_ctes(f, rollup)
     query = sql.SQL(
         """
         WITH {ctes},
@@ -287,8 +304,9 @@ def get_outcomes_by_source(f: Filters) -> list[dict]:
 
 
 def get_offices(f: Filters) -> list[dict]:
-    where, base, params = _scope(f)
-    ctes, spend_params = _spend_ctes(f)
+    rollup = _use_rollup(True)
+    where, base, params = _scope(f, rollup)
+    ctes, spend_params = _spend_ctes(f, rollup)
     query = sql.SQL(
         """
         WITH {ctes},
@@ -339,7 +357,8 @@ def get_offices(f: Filters) -> list[dict]:
 
 
 def get_volume(f: Filters, granularity: str) -> list[dict]:
-    where, base, params = _scope(f, granularity == "day")
+    rollup = _use_rollup(granularity == "day")
+    where, base, params = _scope(f, rollup)
     step = "1 hour" if granularity == "hour" else "1 day"
     params.update({"gran": granularity, "step": step})
     query = sql.SQL(
@@ -383,10 +402,11 @@ def get_volume(f: Filters, granularity: str) -> list[dict]:
 
 
 def get_history(f: Filters, granularity: str) -> list[dict]:
-    where, base, params = _scope(f, granularity == "day")
+    rollup = _use_rollup(granularity == "day")
+    where, base, params = _scope(f, rollup)
     step = "1 hour" if granularity == "hour" else "1 day"
     params.update({"gran": granularity, "step": step})
-    ctes, spend_params = _spend_ctes(f)
+    ctes, spend_params = _spend_ctes(f, rollup)
     query = sql.SQL(
         """
         WITH {ctes},
@@ -443,7 +463,8 @@ def get_history(f: Filters, granularity: str) -> list[dict]:
 
 
 def get_source_history(f: Filters, granularity: str) -> list[dict]:
-    where, base, params = _scope(f, granularity == "day")
+    rollup = _use_rollup(granularity == "day")
+    where, base, params = _scope(f, rollup)
     step = "1 hour" if granularity == "hour" else "1 day"
     params.update({"gran": granularity, "step": step})
     query = sql.SQL(

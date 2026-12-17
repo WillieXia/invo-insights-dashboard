@@ -36,11 +36,18 @@ def _filters(start: str, end: str, extra: dict) -> Filters:
     )
 
 
-_orig = queries._scope
+_scope = queries._scope
 
 
-def _unrolled(monkeypatch):
-    monkeypatch.setattr(queries, "_scope", lambda f, rollup=True: _orig(f, False))
+def _spy(monkeypatch) -> list[bool]:
+    used: list[bool] = []
+
+    def scope(f, rollup):
+        used.append(rollup)
+        return _scope(f, rollup)
+
+    monkeypatch.setattr(queries, "_scope", scope)
+    return used
 
 
 def _same(a, b):
@@ -59,10 +66,14 @@ def _same(a, b):
 
 
 def _both(monkeypatch, fn, *args):
+    used = _spy(monkeypatch)
     fast = fn(*args)
-    _unrolled(monkeypatch)
+    assert used and all(used)
+    monkeypatch.setattr(queries, "_use_rollup", lambda wanted: False)
+    used.clear()
     slow = fn(*args)
-    monkeypatch.setattr(queries, "_scope", _orig)
+    assert used and not any(used)
+    monkeypatch.undo()
     return fast, slow
 
 
@@ -181,3 +192,29 @@ def test_sessions_bucket_days_in_utc(client):
     with cursor() as cur:
         cur.execute("SHOW timezone")
         assert one(cur)["TimeZone"] == "UTC"
+
+
+@pytest.mark.parametrize("granularity", ("day", "hour"))
+def test_unhealthy_rollup_falls_back_to_calls(monkeypatch, client, granularity):
+    f = _filters(*RANGES[1], {"include_pseudo": True})
+    expected = {
+        "summary": queries.get_summary(f),
+        "offices": queries.get_offices(f),
+        "history": queries.get_history(f, granularity),
+    }
+    used = _spy(monkeypatch)
+    monkeypatch.setattr(queries, "get_rollup_status", lambda: {"ok": False, "message": "broken"})
+    actual = {
+        "summary": queries.get_summary(f),
+        "offices": queries.get_offices(f),
+        "history": queries.get_history(f, granularity),
+    }
+    assert used and not any(used)
+    _same(actual, expected)
+
+
+def test_unrolled_path_never_reads_the_rollup(client):
+    f = _filters(*RANGES[0], {"include_pseudo": True})
+    _, base, _ = queries._scope(f, False)
+    with cursor() as cur:
+        assert "calls_daily" not in base.as_string(cur.connection)
