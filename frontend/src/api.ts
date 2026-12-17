@@ -1,6 +1,5 @@
 import type {
   DataQuality,
-  CallRow,
   HistoryPoint,
   FilterOptions,
   Filters,
@@ -82,17 +81,4 @@ export const api = {
   offices: (f: Filters, signal?: AbortSignal) => getJson<OfficeMetrics[]>(`/api/offices?${toParams(f)}`, signal),
   volume: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
     getJson<VolumePoint[]>(`/api/volume?${toParams(f, { granularity })}`, signal),
-  calls: (f: Filters, limit: number, cursor?: CallCursor, signal?: AbortSignal) =>
-    getJson<CallRow[]>(
-      `/api/calls?${toParams(f, {
-        limit: String(limit),
-        ...(cursor ? { before: cursor.before, before_id: cursor.beforeId } : {}),
-      })}`,
-      signal,
-    ),
 };
-
-export interface CallCursor {
-  before: string;
-  beforeId: string;
-}
