@@ -1,9 +1,13 @@
-from datetime import timedelta
+import threading
+import time
+from collections import OrderedDict
+from copy import deepcopy
+from datetime import datetime, timedelta
 from typing import LiteralString, cast
 
 from psycopg import sql
 
-from . import buckets, queries
+from . import buckets, calls_meta, queries
 from .db import cursor, one
 from .filters import Filters
 from .queries import BASE, DAY_START, DIMENSIONS, EDGE_CALLS, OUTCOME_EXPR, ROLLUP_DAYS, SOURCE_EXPR, SOURCE_ID_EXPR
@@ -18,18 +22,57 @@ VALUE_BIN = 100
 FOLLOW_UP_DAYS = 7
 ROLLUP_INSIGHT_DAYS = 30
 PERCENTILES = {"p10": 0.1, "p25": 0.25, "p50": 0.5, "p75": 0.75, "p90": 0.9}
+CACHE_SIZE = 200
+CACHE_SECONDS = 1800.0
 
 
 LATEST_CALL = sql.SQL("(SELECT max(started_at) FROM calls WHERE (%(incl)s OR NOT is_pseudo))")
-JOURNEY_READY = "SELECT EXISTS (SELECT 1 FROM call_journey_state WHERE follow_up_days = %(follow)s) AS ok"
+JOURNEY_BUILT = "SELECT max(built_at) AS built_at FROM call_journey_state WHERE follow_up_days = %(follow)s"
+
+_cache: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
+_cache_lock = threading.Lock()
 
 
-def _journey_ready(cur, params: dict) -> bool:
+def _journey_built(cur, params: dict) -> datetime | None:
     cur.execute("SELECT to_regclass('public.call_journey_state') IS NOT NULL AS present")
     if not one(cur)["present"]:
-        return False
-    cur.execute(JOURNEY_READY, params)
-    return bool(one(cur)["ok"])
+        return None
+    cur.execute(JOURNEY_BUILT, params)
+    return one(cur)["built_at"]
+
+
+def _cache_key(cur, f: Filters, built_at: datetime | None, rollup: bool) -> tuple | None:
+    if built_at is None:
+        return None
+    meta = calls_meta.stored(cur)
+    if meta is None or meta["version"] is None:
+        return None
+    return (f, FOLLOW_UP_DAYS, built_at, meta["version"], rollup)
+
+
+def _cached(key: tuple | None) -> dict | None:
+    if key is None:
+        return None
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit is None:
+            return None
+        stored_at, result = hit
+        if time.monotonic() - stored_at > CACHE_SECONDS:
+            del _cache[key]
+            return None
+        _cache.move_to_end(key)
+        return deepcopy(result)
+
+
+def _remember(key: tuple | None, result: dict) -> None:
+    if key is None:
+        return
+    with _cache_lock:
+        _cache[key] = (time.monotonic(), deepcopy(result))
+        _cache.move_to_end(key)
+        while len(_cache) > CACHE_SIZE:
+            _cache.popitem(last=False)
 
 
 def _json_rows(query: sql.Composable, order: LiteralString) -> sql.Composed:
@@ -448,9 +491,15 @@ def get_insights(f: Filters) -> dict:
     params["incl"] = f.include_pseudo
     params["follow"] = FOLLOW_UP_DAYS
     with cursor() as cur:
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         cur.execute("SET LOCAL statement_timeout = '20s'")
-        journey = _journey_ready(cur, params)
+        built_at = _journey_built(cur, params)
+        journey = built_at is not None
         rollup = _use_insight_rollup(cur, f)
+        key = _cache_key(cur, f, built_at, rollup)
+        cached = _cached(key)
+        if cached is not None:
+            return cached
         if rollup:
             params.update(queries.rollup_window(f))
             query = _insights_rollup_query(where, journey)
@@ -473,8 +522,9 @@ def get_insights(f: Filters) -> dict:
     if journey:
         result.update(_journey_result(result.pop("journey")))
     else:
-        for key in ("missed", "voicemail", "calls_to_book", "days_to_book", "segments"):
-            result[key] = None
+        for key_name in ("missed", "voicemail", "calls_to_book", "days_to_book", "segments"):
+            result[key_name] = None
     result["estimated"] = rollup
     result["journey_status"] = "ready" if journey else "updating"
+    _remember(key, result)
     return result

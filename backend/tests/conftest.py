@@ -1,9 +1,16 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import reconcile
+from app import insights, reconcile
 from app.db import close_pool, cursor, one
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _fresh_insights_cache():
+    insights._cache.clear()
+    yield
+    insights._cache.clear()
 
 
 @pytest.fixture(scope="session")
