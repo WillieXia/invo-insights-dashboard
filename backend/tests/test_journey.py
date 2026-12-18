@@ -41,7 +41,7 @@ def windows(client):
 
 def _ready() -> bool:
     with cursor() as cur:
-        return insights._journey_ready(cur, {"follow": insights.FOLLOW_UP_DAYS})
+        return insights._journey_built(cur, {"follow": insights.FOLLOW_UP_DAYS}) is not None
 
 
 def test_journey_table_is_fresh_after_a_load(client):
@@ -181,7 +181,7 @@ def test_journey_table_matches_a_live_reference(client, windows, extra):
 
 def test_stale_journey_table_reports_updating(monkeypatch, client, windows):
     start, end, _ = windows[1]
-    monkeypatch.setattr(insights, "_journey_ready", lambda cur, params: False)
+    monkeypatch.setattr(insights, "_journey_built", lambda cur, params: None)
     got = insights.get_insights(Filters(start=start, end=end, sources=(), outcomes=()))
     assert got["journey_status"] == "updating"
     for section in ("missed", "voicemail", "calls_to_book", "days_to_book", "segments"):

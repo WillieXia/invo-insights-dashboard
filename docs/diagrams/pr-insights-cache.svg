@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="250" viewBox="0 0 760 250" font-family="Inter, system-ui, sans-serif" font-size="13">
+  <rect width="760" height="250" fill="#ffffff"/>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#0f766e"/></marker></defs>
+  <text x="24" y="34" font-size="17" font-weight="600" fill="#0f172a">Insights responses cached in API memory</text>
+  <rect x="24" y="60" width="150" height="80" rx="10" fill="#f1ecf7" stroke="#7d5ba6"/>
+  <text x="40" y="88" font-weight="600" fill="#0f172a">GET /api/insights</text>
+  <text x="40" y="110" fill="#334155">filters</text>
+  <path d="M176 100 H222" stroke="#0f766e" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="230" y="50" width="250" height="100" rx="10" fill="#fdf4e3" stroke="#c9902a"/>
+  <text x="246" y="76" font-weight="600" fill="#0f172a">Cache key</text>
+  <text x="246" y="98" fill="#334155">filters + calls_meta version</text>
+  <text x="246" y="118" fill="#334155">+ call_journey built_at</text>
+  <text x="246" y="138" fill="#334155">+ exact or rollup path</text>
+  <path d="M482 80 H548" stroke="#0f766e" stroke-width="2" marker-end="url(#a)"/>
+  <text x="490" y="72" fill="#0f766e">hit</text>
+  <rect x="556" y="50" width="180" height="56" rx="10" fill="#ecfdf5" stroke="#0f766e"/>
+  <text x="572" y="74" font-weight="600" fill="#0f172a">Copy from memory</text>
+  <text x="572" y="94" fill="#334155">6 month: ~0.06 s</text>
+  <path d="M482 125 H548 V170" stroke="#0f766e" stroke-width="2" marker-end="url(#a)"/>
+  <text x="490" y="140" fill="#0f766e">miss</text>
+  <rect x="470" y="176" width="266" height="56" rx="10" fill="#eaf4ee" stroke="#4a8f68"/>
+  <text x="486" y="200" font-weight="600" fill="#0f172a">Query Postgres, then store</text>
+  <text x="486" y="220" fill="#334155">6 month: ~6 s; 200 most recent kept</text>
+  <rect x="24" y="170" width="420" height="62" rx="10" fill="#fff7ed" stroke="#c2410c"/>
+  <text x="40" y="194" font-weight="600" fill="#0f172a">Never cached</text>
+  <text x="40" y="214" fill="#334155">caller history "updating", or data version not yet verified</text>
+</svg>

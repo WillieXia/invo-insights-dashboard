@@ -57,8 +57,9 @@ The full dataset is 7.9M calls, and every view answers in seconds:
   - Percentiles and medians are interpolated within buckets (±2.5 s to ±15 s for call length, ±$12.50 for booking value) and marked "≈ estimated".
 - **Precomputed caller history:** each load rebuilds `call_journey`. It holds the follow-up and journey facts for every call, so Insights reads them in one pass instead of searching each caller's history per request.
 - **One query per view:** Insights computes every section in a single statement over one materialized filtered set.
-- **Cached filters and indexes:**
+- **Caches and indexes:**
   - The filter options are cached until the data's version changes.
+  - Insights responses are kept in API memory (the 200 most recent), keyed on the filters, the data version and the caller-history build. A repeat 6-month view takes about 0.06 s instead of 6 s, and the next load invalidates every entry.
   - Composite indexes on `(filter column, started_at)` cover the filtered reads.
 - **Resilience:**
   - A busy connection pool is retried once, then returns a clear `503`.
