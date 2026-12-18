@@ -2,7 +2,7 @@ import type { DiagnosticEvent, Diagnostics } from "./api-schema";
 
 export const POLL_VISIBLE_MS = 15_000;
 export const POLL_BACKGROUND_MS = 60_000;
-export const RECENT_MS = 15 * 60 * 1000;
+const RECENT_MS = 15 * 60 * 1000;
 
 export type DiagState =
   | { kind: "loading" }

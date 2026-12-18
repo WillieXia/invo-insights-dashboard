@@ -3,20 +3,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from psycopg import sql
+from tests.compare import FILTERS, same
 
-from app import buckets, queries
+from app import buckets, insights, queries
 from app.db import cursor, one
 from app.filters import Filters
 
-FILTERS = [
-    {"include_pseudo": False},
-    {"include_pseudo": True},
-    {"include_pseudo": True, "sources": ("cmp_01", "pseudo_cmp_01", "unattributed")},
-    {"include_pseudo": True, "locations": ("loc_01", "loc_03")},
-    {"include_pseudo": False, "sources": ("cmp_01",), "locations": ("loc_01",)},
-    {"include_pseudo": True, "outcomes": ("booked", "missed")},
-    {"include_pseudo": True, "outcomes": ("unknown",)},
-]
 EXACT = (
     "duration_bands",
     "sources",
@@ -47,21 +39,6 @@ def windows(client):
     ]
 
 
-def _same(a, b):
-    if isinstance(a, list):
-        assert len(a) == len(b)
-        for x, y in zip(a, b, strict=True):
-            _same(x, y)
-    elif isinstance(a, dict):
-        assert a.keys() == b.keys()
-        for k in a:
-            _same(a[k], b[k])
-    elif isinstance(a, float):
-        assert a == pytest.approx(b)
-    else:
-        assert a == b
-
-
 def _close(estimate: float, exact: float, edges: tuple[int, ...]):
     slack = buckets.width_at(edges, exact) + buckets.width_at(edges, estimate)
     if math.isinf(slack):
@@ -72,12 +49,12 @@ def _close(estimate: float, exact: float, edges: tuple[int, ...]):
 
 def _both(monkeypatch, f: Filters) -> tuple[dict, dict]:
     with monkeypatch.context() as m:
-        m.setattr(queries, "ROLLUP_INSIGHT_DAYS", 0)
-        m.setattr(queries, "_use_rollup", lambda cur, f, wanted: wanted)
-        rolled = queries.get_insights(f)
+        m.setattr(insights, "ROLLUP_INSIGHT_DAYS", 0)
+        m.setattr(queries, "use_rollup", lambda cur, f, wanted: wanted)
+        rolled = insights.get_insights(f)
     with monkeypatch.context() as m:
-        m.setattr(queries, "_use_insight_rollup", lambda cur, f: False)
-        exact = queries.get_insights(f)
+        m.setattr(insights, "_use_insight_rollup", lambda cur, f: False)
+        exact = insights.get_insights(f)
     return rolled, exact
 
 
@@ -95,7 +72,7 @@ def test_rollup_insights_match_the_exact_path(monkeypatch, client, windows, extr
         rolled, exact = _both(monkeypatch, f)
         assert rolled["estimated"] is True and exact["estimated"] is False
         for section in EXACT:
-            _same(rolled[section], exact[section])
+            same(rolled[section], exact[section])
         assert rolled["value_stats"]["bookings"] == exact["value_stats"]["bookings"]
         assert rolled["value_stats"]["mean"] == pytest.approx(exact["value_stats"]["mean"])
         _close(rolled["value_stats"]["median"], exact["value_stats"]["median"], buckets.VALUE_EDGES)
@@ -103,7 +80,7 @@ def test_rollup_insights_match_the_exact_path(monkeypatch, client, windows, extr
         for r, e in zip(rolled["duration"], exact["duration"], strict=True):
             assert r["calls"] == e["calls"]
             assert r["mean"] == pytest.approx(e["mean"])
-            for p in queries.PERCENTILES:
+            for p in insights.PERCENTILES:
                 _close(r[p], e[p], buckets.DURATION_EDGES)
         assert [a["agent_id"] for a in rolled["agents"]] == [a["agent_id"] for a in exact["agents"]]
         for r, e in zip(rolled["agents"], exact["agents"], strict=True):
@@ -115,25 +92,25 @@ def test_rollup_insights_match_the_exact_path(monkeypatch, client, windows, extr
 
 def test_long_ranges_read_the_rollup_and_short_ranges_do_not(monkeypatch, client, windows):
     used: list[bool] = []
-    real = queries._use_insight_rollup
+    real = insights._use_insight_rollup
 
     def spy(cur, f):
         result = real(cur, f)
         used.append(result)
         return result
 
-    monkeypatch.setattr(queries, "_use_rollup", lambda cur, f, wanted: wanted)
-    monkeypatch.setattr(queries, "_use_insight_rollup", spy)
+    monkeypatch.setattr(queries, "use_rollup", lambda cur, f, wanted: wanted)
+    monkeypatch.setattr(insights, "_use_insight_rollup", spy)
     short, long = windows[0], windows[1]
-    queries.get_insights(Filters(start=short[0], end=short[1], sources=(), outcomes=()))
-    queries.get_insights(Filters(start=long[0], end=long[1], sources=(), outcomes=()))
+    insights.get_insights(Filters(start=short[0], end=short[1], sources=(), outcomes=()))
+    insights.get_insights(Filters(start=long[0], end=long[1], sources=(), outcomes=()))
     assert used == [False, True]
 
 
 def test_unhealthy_rollup_keeps_long_ranges_exact(monkeypatch, client, windows):
-    monkeypatch.setattr(queries, "_use_rollup", lambda cur, f, wanted: False)
+    monkeypatch.setattr(queries, "use_rollup", lambda cur, f, wanted: False)
     start, end = windows[1]
-    assert queries.get_insights(Filters(start=start, end=end, sources=(), outcomes=()))["estimated"] is False
+    assert insights.get_insights(Filters(start=start, end=end, sources=(), outcomes=()))["estimated"] is False
 
 
 def test_estimates_interpolate_inside_the_bucket():
@@ -154,4 +131,4 @@ def test_offices_off_the_whole_hour_keep_insights_exact(client, zone, ok):
     f = Filters(start=datetime(2026, 1, 1, tzinfo=UTC), end=datetime(2026, 7, 1, tzinfo=UTC), sources=(), outcomes=())
     zones = sql.SQL("SELECT %(zone)s::text AS timezone UNION ALL SELECT 'America/Chicago'")
     with cursor() as cur:
-        assert queries._whole_hour_offsets(cur, f, zones, {"zone": zone}) is ok
+        assert insights._whole_hour_offsets(cur, f, zones, {"zone": zone}) is ok

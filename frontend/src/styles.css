@@ -1041,12 +1041,6 @@ td.strong {
   opacity: 0.55;
 }
 
-.diag-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-
 .diag-facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
@@ -1197,10 +1191,6 @@ tr.event-error td:first-child {
 }
 
 @media (max-width: 900px) {
-  .diag-grid {
-    grid-template-columns: 1fr;
-  }
-
   .diag-counters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1518,14 +1508,7 @@ td.is-loss {
   box-shadow: 0 12px 28px rgba(15, 118, 110, 0.25);
 }
 
-.metric-block {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.spend-block .metric-history,
-.metric-block .metric-history {
+.spend-block .metric-history {
   margin-top: 0;
 }
 

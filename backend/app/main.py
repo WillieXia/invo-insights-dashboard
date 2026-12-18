@@ -11,6 +11,7 @@ from psycopg_pool import PoolTimeout
 from . import db, diagnostics, queries, reconcile
 from .db import close_pool, open_pool
 from .filters import HOURLY_MAX_WINDOW, Filters, get_filters
+from .insights import get_insights
 from .schemas import (
     CallRow,
     DataQuality,
@@ -141,6 +142,11 @@ def diagnostics_report() -> dict:
     }
 
 
+def _check_granularity(granularity: str, f: Filters) -> None:
+    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
+        raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
+
+
 @app.get("/api/filters", response_model=FilterOptions)
 def filter_options(include_pseudo: bool = False) -> dict:
     return queries.get_filter_options(include_pseudo)
@@ -161,8 +167,7 @@ def history(
     granularity: Literal["hour", "day"] = "day",
     f: Filters = Depends(get_filters),
 ) -> list[dict]:
-    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
-        raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
+    _check_granularity(granularity, f)
     return queries.get_history(f, granularity)
 
 
@@ -171,14 +176,13 @@ def source_history(
     granularity: Literal["hour", "day"] = "day",
     f: Filters = Depends(get_filters),
 ) -> list[dict]:
-    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
-        raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
+    _check_granularity(granularity, f)
     return queries.get_source_history(f, granularity)
 
 
 @app.get("/api/insights", response_model=Insights)
 def insights(f: Filters = Depends(get_filters)) -> dict:
-    return queries.get_insights(f)
+    return get_insights(f)
 
 
 @app.get("/api/data-quality", response_model=DataQuality)
@@ -196,8 +200,7 @@ def volume(
     granularity: Literal["hour", "day"] = "day",
     f: Filters = Depends(get_filters),
 ) -> list[dict]:
-    if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
-        raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
+    _check_granularity(granularity, f)
     return queries.get_volume(f, granularity)
 
 

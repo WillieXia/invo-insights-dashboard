@@ -63,7 +63,7 @@ The data has campaign budgets, not billed spend, so spend is an estimate: each c
 
 ## Setup
 1. Copy `.env.example` to `.env` and set `PGPASSWORD` (admin, used only for schema setup). Set a password for `pipeline_role` with `ALTER ROLE pipeline_role PASSWORD '...'` as the admin, put it in `PIPELINE_PASSWORD`, put the CSVs in `data/`, then run `scripts/load.ps1`
-2. As the admin, run `sql/03_indexes.sql`, `sql/04_dashboard_login.sql` and `sql/05_filter_indexes.sql`. Set a password for `dashboard_role`, then copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`
+2. As the admin, run `sql/03_indexes.sql` and `sql/04_dashboard_login.sql`. Set a password for `dashboard_role`, then copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`
 3. Backend: `python -m venv backend/.venv`, install `backend/requirements.txt`, then run `uvicorn app.main:app --port 8000` from `backend/`
 4. Frontend: run `npm install` and then `npm run dev` from `frontend/`, and open http://localhost:5173
 

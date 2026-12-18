@@ -5,8 +5,9 @@ from datetime import UTC, date, datetime, timedelta
 
 import psycopg
 import pytest
+from tests.compare import FILTERS, same
 
-from app import buckets, queries, reconcile
+from app import buckets, insights, queries, reconcile
 from app.db import SESSION_OPTIONS, cursor, one
 from app.filters import Filters
 
@@ -16,15 +17,6 @@ RANGES = [
     ("2026-10-10T05:00:00", "2026-10-10T20:00:00"),
     ("2026-10-12T00:00:00", "2026-10-13T00:00:00"),
     ("2026-07-03T11:00:00", "2026-07-09T23:59:59"),
-]
-FILTERS = [
-    {"include_pseudo": False},
-    {"include_pseudo": True},
-    {"include_pseudo": True, "sources": ("cmp_01", "pseudo_cmp_01", "unattributed")},
-    {"include_pseudo": True, "locations": ("loc_01", "loc_03")},
-    {"include_pseudo": False, "sources": ("cmp_01",), "locations": ("loc_01",)},
-    {"include_pseudo": True, "outcomes": ("booked", "missed")},
-    {"include_pseudo": True, "outcomes": ("unknown",)},
 ]
 
 
@@ -53,26 +45,11 @@ def _spy(monkeypatch) -> list[bool]:
     return used
 
 
-def _same(a, b):
-    if isinstance(a, list):
-        assert len(a) == len(b)
-        for x, y in zip(a, b, strict=True):
-            _same(x, y)
-    elif isinstance(a, dict):
-        assert a.keys() == b.keys()
-        for k in a:
-            _same(a[k], b[k])
-    elif isinstance(a, float):
-        assert a == pytest.approx(b)
-    else:
-        assert a == b
-
-
 def _both(monkeypatch, fn, *args):
     used = _spy(monkeypatch)
     fast = fn(*args)
     assert used and all(used)
-    monkeypatch.setattr(queries, "_use_rollup", lambda cur, f, wanted: False)
+    monkeypatch.setattr(queries, "use_rollup", lambda cur, f, wanted: False)
     used.clear()
     slow = fn(*args)
     assert used and not any(used)
@@ -85,7 +62,7 @@ def _both(monkeypatch, fn, *args):
 def test_summary_matches_unrolled(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
     fast, slow = _both(monkeypatch, queries.get_summary, f)
-    _same(fast, slow)
+    same(fast, slow)
 
 
 @pytest.mark.parametrize("start,end", RANGES)
@@ -94,7 +71,7 @@ def test_sources_and_offices_match_raw(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
     for fn in (queries.get_outcomes_by_source, queries.get_offices):
         fast, slow = _both(monkeypatch, fn, f)
-        _same(fast, slow)
+        same(fast, slow)
 
 
 @pytest.mark.parametrize("start,end", RANGES)
@@ -103,7 +80,7 @@ def test_daily_series_match_raw(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
     for fn in (queries.get_volume, queries.get_history, queries.get_source_history):
         fast, slow = _both(monkeypatch, fn, f, "day")
-        _same(fast, slow)
+        same(fast, slow)
 
 
 def test_rollup_totals_equal_calls_totals(client):
@@ -221,7 +198,7 @@ def test_unhealthy_rollup_falls_back_to_calls(monkeypatch, client, granularity):
         "history": queries.get_history(f, granularity),
     }
     assert used and not any(used)
-    _same(actual, expected)
+    same(actual, expected)
 
 
 def test_unrolled_path_never_reads_the_rollup(client):
@@ -351,9 +328,9 @@ def test_database_buckets_match_the_python_buckets(client):
 
 
 def test_bands_and_value_bins_line_up_with_bucket_edges():
-    assert set(queries.DURATION_BANDS) <= set(buckets.DURATION_EDGES)
-    assert queries.VALUE_BIN % buckets.VALUE_STEP == 0
-    assert buckets.VALUE_EDGES[-1] == 10 * queries.VALUE_BIN
+    assert set(insights.DURATION_BANDS) <= set(buckets.DURATION_EDGES)
+    assert insights.VALUE_BIN % buckets.VALUE_STEP == 0
+    assert buckets.VALUE_EDGES[-1] == 10 * insights.VALUE_BIN
 
 
 def test_calls_changes_are_mirrored_by_triggers(client):

@@ -63,7 +63,7 @@ export function formatRoas(value: number | null): string {
   return value === null ? "n/a" : `${value.toFixed(1)}×`;
 }
 
-export const LEAD_CALL =
+const LEAD_CALL =
   "A lead call is any inbound call that came from a paid campaign (search, social, display or referral ads), whatever happened next: answered or missed, booked or not.";
 
 export const SPEND_HINTS = {

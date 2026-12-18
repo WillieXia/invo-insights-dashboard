@@ -31,7 +31,7 @@ const PRESET_SPAN: Record<PresetKey, { days?: number; months?: number }> = {
   "1y": { months: 12 },
 };
 
-export function presetRange(options: LoadedOptions, key: PresetKey): { from: string; to: string } {
+function presetRange(options: LoadedOptions, key: PresetKey): { from: string; to: string } {
   const to = options.max_date.slice(0, 10);
   const span = PRESET_SPAN[key];
   const from = span.days ? shiftDate(to, span.days - 1) : shiftDate(shiftMonths(to, span.months ?? 0), -1);
