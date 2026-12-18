@@ -65,6 +65,8 @@ Tests:
 - Backend: `python -m pytest` in `backend/`.
 - Frontend: `npm run build` and `npm test` in `frontend/`.
 
+
+
 # Detailed Design Decisions:
 ## Database design decisions
 - **Raw, then clean:**
