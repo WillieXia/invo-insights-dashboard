@@ -1,6 +1,7 @@
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { DAYS_LABELS, rate, toShares } from "../../insights";
 import type { CallerSegment, CountBucket, Followup } from "../../types";
+import { CHART_MS } from "../../motion";
 import { AXIS, GRID, InsightCard, count, money, pct } from "./InsightCard";
 
 interface Stage {
@@ -109,7 +110,7 @@ export function CallsToBook({ data }: { data: CountBucket[] | null }) {
           <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <Tooltip formatter={(v, _n, item) => [`${pct(Number(v), 1)} (${count.format(Number(item?.payload?.count ?? 0))} callers)`, "Share"]} />
-          <Bar dataKey="share" fill="#0d9488" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="share" fill="#0d9488" radius={[6, 6, 0, 0]} animationDuration={CHART_MS} animationEasing="ease-out">
             <LabelList dataKey="share" position="top" formatter={(v) => pct(Number(v))} fontSize={11} fill="#0f3d3a" />
           </Bar>
         </BarChart>
@@ -137,7 +138,7 @@ export function DaysToBook({ data }: { data: CountBucket[] | null }) {
           <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} interval={0} />
           <YAxis tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <Tooltip formatter={(v, _n, item) => [`${pct(Number(v), 1)} (${count.format(Number(item?.payload?.count ?? 0))} callers)`, "Share"]} />
-          <Bar dataKey="share" fill="#0d9488" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="share" fill="#0d9488" radius={[6, 6, 0, 0]} animationDuration={CHART_MS} animationEasing="ease-out">
             <LabelList dataKey="share" position="top" formatter={(v) => pct(Number(v))} fontSize={11} fill="#0f3d3a" />
           </Bar>
         </BarChart>

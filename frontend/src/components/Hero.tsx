@@ -6,6 +6,7 @@ import { formatRoas } from "../spend";
 import { DeltaBadge } from "./DeltaBadge";
 import { InfoHint } from "./InfoHint";
 import { LoadingIndicator } from "./Loading";
+import { AnimatedNumber } from "../motion";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const money2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
@@ -112,7 +113,7 @@ export function Hero({
         <div className="hero-eyebrow">
           Booked revenue · {rangeLabel} <LoadingIndicator busy={busy} inline />
         </div>
-        <div className="hero-value">{summary ? money.format(summary.revenue) : "—"}</div>
+        <div className="hero-value">{summary ? <AnimatedNumber text={money.format(summary.revenue)} /> : "—"}</div>
         <div className="hero-meta">
           <DeltaBadge delta={change} label={label} emptyText={emptyText} variant="hero" showLabel />
           {summary && (

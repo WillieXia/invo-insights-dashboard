@@ -1,5 +1,6 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { BreakdownRow } from "../types";
+import { CHART_MS } from "../motion";
 import type { SourceMetric } from "./SourceTrend";
 import { OTHER_KEY, OTHER_NAME, SOURCE_PALETTE, TOP_SOURCES } from "./sourceColors";
 
@@ -66,7 +67,7 @@ export function SourceBreakdown({ metric, rows, title }: { metric: SourceMetric;
           <div className="source-pie-chart">
             <ResponsiveContainer width="100%" height={180}>
               <PieChart>
-                <Pie data={slices} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="92%" paddingAngle={1} isAnimationActive={false}>
+                <Pie data={slices} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="92%" paddingAngle={1} animationDuration={CHART_MS} animationEasing="ease-out">
                   {slices.map((s) => (
                     <Cell key={s.key} fill={s.color} />
                   ))}

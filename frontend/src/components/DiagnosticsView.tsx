@@ -5,6 +5,7 @@ import type { Diagnostics } from "../api-schema";
 import type { DiagState } from "../diagnostics";
 import { requestLog } from "../requestLog";
 import { DataQualityCard } from "./DataQualityCard";
+import { AnimatedNumber } from "../motion";
 
 const number = new Intl.NumberFormat("en-US");
 const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -180,12 +181,18 @@ function PoolHistory({ data }: { data: Diagnostics }) {
 function Counters({ data }: { data: Diagnostics }) {
   return (
     <section className="diag-counters" aria-label="Counters since API start">
-      {COUNTERS.map((c) => {
+      {COUNTERS.map((c, i) => {
         const value = data.counters[c.key];
         return (
-          <div key={c.key} className={`diag-counter${value > 0 ? ` diag-counter-${c.tone}` : ""}`}>
+          <div
+            key={c.key}
+            className={`diag-counter${value > 0 ? ` diag-counter-${c.tone}` : ""}`}
+            style={{ ["--i" as string]: i }}
+          >
             <span className="kpi-label">{c.label}</span>
-            <span className="diag-counter-value">{number.format(value)}</span>
+            <span className="diag-counter-value">
+              <AnimatedNumber text={number.format(value)} />
+            </span>
           </div>
         );
       })}

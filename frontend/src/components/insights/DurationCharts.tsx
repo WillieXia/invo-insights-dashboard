@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { BAND_LABELS, rate } from "../../insights";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../../types";
 import type { DurationBand, DurationSpread } from "../../types";
+import { CHART_MS } from "../../motion";
 import { AXIS, GRID, InsightCard, count, pct } from "./InsightCard";
 
 const WIDTH = 560;
@@ -122,7 +123,7 @@ export function BookingRateByLength({ bands }: { bands: DurationBand[] | null })
             }}
             labelFormatter={(label) => `Call length ${label}`}
           />
-          <Bar dataKey="rate" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="rate" radius={[6, 6, 0, 0]} animationDuration={CHART_MS} animationEasing="ease-out">
             {rows.map((r) => (
               <Cell key={r.band} fill={best && r.band === best.band ? "#0d9488" : "#99d5cf"} />
             ))}

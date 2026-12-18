@@ -1,6 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
 import type { Outcome, BreakdownRow } from "../types";
+import { CHART_MS } from "../motion";
 
 const number = new Intl.NumberFormat("en-US");
 
@@ -48,7 +49,7 @@ export function OutcomesBySourceChart({ data }: { data: BreakdownRow[] | null })
               formatter={(value) => OUTCOME_LABELS[value as Outcome] ?? String(value)}
             />
             {OUTCOMES.map((o) => (
-              <Bar key={o} dataKey={o} stackId="outcomes" fill={OUTCOME_COLORS[o]} isAnimationActive={false} />
+              <Bar key={o} dataKey={o} stackId="outcomes" fill={OUTCOME_COLORS[o]} animationDuration={CHART_MS} animationEasing="ease-out" />
             ))}
           </BarChart>
         </ResponsiveContainer>

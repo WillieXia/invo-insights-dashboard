@@ -18,6 +18,7 @@ export function DeltaBadge({ delta, label, emptyText, variant = "plain", showLab
   }
   return (
     <span
+      key={`${delta.direction}${delta.text}`}
       className={`delta delta-${variant} delta-${delta.direction}${invert ? " delta-invert" : ""}`}
       title={`${delta.text} ${label}`}>
       <span aria-hidden="true">{ARROWS[delta.direction]}</span> {delta.text}

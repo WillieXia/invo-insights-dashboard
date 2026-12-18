@@ -9,7 +9,8 @@ import { LoadingIndicator, busyClass } from "./Loading";
 
 const WIDTH = 975;
 const HEIGHT = 610;
-const PIN_R = 11;
+const PIN_MIN = 7;
+const PIN_MAX = 17;
 const projection = geoAlbersUsa().scale(1300).translate([WIDTH / 2, HEIGHT / 2]);
 const path = geoPath();
 const number = new Intl.NumberFormat("en-US");
@@ -31,13 +32,18 @@ interface Pin {
   city: string;
   x: number;
   y: number;
+  r: number;
+  top: boolean;
 }
 
 function pinsFor(offices: BreakdownRow[]): Pin[] {
+  const max = Math.max(0, ...offices.map((o) => o.revenue));
+  const leader = max > 0 ? offices.find((o) => o.revenue === max)?.key : undefined;
   return offices.flatMap((office) => {
     const place = PLACES[office.key];
     const point = place ? projection(place.coords) : null;
-    return place && point ? [{ office, city: place.city, x: point[0], y: point[1] }] : [];
+    const r = max > 0 ? PIN_MIN + (PIN_MAX - PIN_MIN) * Math.sqrt(Math.max(office.revenue, 0) / max) : PIN_MIN;
+    return place && point ? [{ office, city: place.city, x: point[0], y: point[1], r, top: office.key === leader }] : [];
   });
 }
 
@@ -148,7 +154,7 @@ export function OfficeMap({ data, valid, busy }: { data: BreakdownRow[] | null; 
       <header className="card-header">
         <h2>Offices</h2>
         <span className="muted">
-          Hover or focus a pin for details · office cities are illustrative · ROAS uses paid-campaign revenue · spend allocated by each office's share of
+          Pin size shows booked revenue · hover or focus a pin for details · office cities are illustrative · ROAS uses paid-campaign revenue · spend allocated by each office's share of
           campaign calls
         </span>
       </header>
@@ -162,20 +168,22 @@ export function OfficeMap({ data, valid, busy }: { data: BreakdownRow[] | null; 
             <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="group" aria-label="Offices on a US map">
               <path d={shapes.nation} className="map-nation" />
               <path d={shapes.states} className="map-states" />
-              {pins.map((p) => (
+              {pins.map((p, i) => (
                 <g
                   key={p.office.key}
                   role="button"
                   tabIndex={0}
                   aria-label={`${p.office.label}, ${p.city}`}
                   aria-describedby={p.office.key === active ? "office-details" : undefined}
-                  className={`map-pin${p.office.key === active ? " is-active" : ""}`}
+                  className={`map-pin${p.office.key === active ? " is-active" : ""}${p.top ? " is-top" : ""}`}
+                  style={{ ["--i" as string]: i }}
                   onPointerEnter={() => setActive(p.office.key)}
                   onFocus={() => setActive(p.office.key)}
                   onBlur={() => setActive(null)}
                 >
-                  <circle cx={p.x} cy={p.y} r={PIN_R} />
-                  <text x={p.x} y={p.y - PIN_R - 6} textAnchor="middle">
+                  {p.top && <circle className="map-pin-pulse" cx={p.x} cy={p.y} r={p.r} />}
+                  <circle className="map-pin-dot" cx={p.x} cy={p.y} r={p.r} />
+                  <text x={p.x} y={p.y - p.r - 6} textAnchor="middle">
                     {p.office.label.replace(/ Office$/, "")}
                   </text>
                 </g>

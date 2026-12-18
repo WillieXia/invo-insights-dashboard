@@ -6,6 +6,7 @@ import type { Granularity, SeriesPoint } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
 import { InfoHint } from "./InfoHint";
 import { LoadingIndicator, busyClass } from "./Loading";
+import { AnimatedNumber } from "../motion";
 
 export interface MetricTile {
   key: string;
@@ -124,8 +125,12 @@ export function MetricStrip({ id, tiles, label, history, granularity, busy, hist
         <LoadingIndicator busy={busy} />
         {tiles === null
           ? Array.from({ length: 4 }, (_, i) => <div key={i} className="kpi skeleton" />)
-          : tiles.map((t) => (
-              <div key={t.key} className={`kpi kpi-expandable${open === t.key ? " is-open" : ""}`}>
+          : tiles.map((t, i) => (
+              <div
+                key={t.key}
+                className={`kpi kpi-expandable${open === t.key ? " is-open" : ""}`}
+                style={{ ["--i" as string]: i }}
+              >
                 <button
                   type="button"
                   className="kpi-toggle"
@@ -143,7 +148,9 @@ export function MetricStrip({ id, tiles, label, history, granularity, busy, hist
                   {t.hint && <InfoHint text={t.hint} />}
                 </div>
                 <div className="kpi-row">
-                  <span className="kpi-value">{t.value}</span>
+                  <span className="kpi-value">
+                    <AnimatedNumber text={t.value} />
+                  </span>
                   <DeltaBadge delta={t.delta} label={label} emptyText={t.emptyText} invert={t.invert} />
                 </div>
                 <div className="kpi-foot">
