@@ -18,7 +18,7 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
 
 ## Out of scope
 - **Multiple users:** the design assumes one user; scaling to many would mostly mean more caching.
-- **Authentication and security.** sso, sql injections, rate limiting.
+- **Authentication and security:** sso, sql injections, rate limiting.
 - **Hosting:** it runs locally.
 
 # High Level Key Tradeoffs
