@@ -24,7 +24,7 @@ function tiles(data: Insights): Tile[] {
   if (booked) {
     out.push({
       label: "Typical booked call",
-      value: minutes(booked.p50),
+      value: `${data.estimated ? "≈ " : ""}${minutes(booked.p50)}`,
       note: missed ? `Missed calls last ${minutes(missed.p50)}` : `Middle half ${minutes(booked.p25)} to ${minutes(booked.p75)}`,
       href: "#call-length",
       tone: "#10b981",
@@ -43,7 +43,7 @@ function tiles(data: Insights): Tile[] {
       tone: "#f59e0b",
     });
   }
-  if (data.missed.total > 0) {
+  if (data.missed && data.missed.total > 0) {
     out.push({
       label: "Missed callers who call back",
       value: pct(rate(data.missed.callback_7d, data.missed.total)),

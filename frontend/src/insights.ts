@@ -49,9 +49,10 @@ export function poolWorth(sources: SourceQuality[], share: number): { pool: numb
   let pool = 0;
   let worth = 0;
   for (const s of sources) {
-    pool += s.open_leads;
+    const open = s.open_leads ?? 0;
+    pool += open;
     const value = rate(s.revenue, s.booked);
-    if (value !== null) worth += s.open_leads * share * value;
+    if (value !== null) worth += open * share * value;
   }
   return { pool, worth };
 }

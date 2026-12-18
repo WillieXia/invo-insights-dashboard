@@ -19,6 +19,7 @@ export function ValueDistribution({ bins, stats }: { bins: CountBucket[] | null;
       title="Booking value distribution"
       question="Is the average booking hiding a spread of small and large ones?"
       takeaway={stats && stats.bookings ? `Median booking ${money.format(stats.median)}, average ${money.format(stats.mean)} across ${count.format(stats.bookings)} bookings.` : null}
+      estimated
       loading={bins === null || stats === null}
       empty={!stats || stats.bookings === 0}
     >
@@ -43,8 +44,8 @@ const ASSUMPTIONS = [0.1, 0.25, 0.5];
 export function QualifiedPool({ sources }: { sources: SourceQuality[] | null }) {
   const [share, setShare] = useState(0.25);
   const rows = (sources ?? [])
+    .map((s) => ({ ...s, open_leads: s.open_leads ?? 0, value: rate(s.revenue, s.booked) ?? 0 }))
     .filter((s) => s.open_leads > 0)
-    .map((s) => ({ ...s, value: rate(s.revenue, s.booked) ?? 0 }))
     .sort((a, b) => b.open_leads - a.open_leads);
   const { pool, worth } = poolWorth(sources ?? [], share);
   const max = Math.max(1, ...rows.map((r) => r.open_leads));
@@ -57,6 +58,7 @@ export function QualifiedPool({ sources }: { sources: SourceQuality[] | null }) 
           ? `${count.format(pool)} qualified callers have not booked since their qualified call. If ${pct(share)} of them booked at their source's average booking, that is about ${money.format(worth)}.`
           : null
       }
+      journey
       loading={sources === null}
       empty={rows.length === 0}
       actions={

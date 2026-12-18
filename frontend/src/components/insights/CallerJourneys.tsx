@@ -38,6 +38,7 @@ export function MissedRecovery({ data }: { data: Followup | null }) {
           ? `${pct(rate(data.callback_7d, total))} called back within 7 days and ${pct(rate(data.booked_7d, total))} booked in that time, so a prompt callback has something to recover.`
           : null
       }
+      journey
       loading={data === null}
       empty={total === 0}
       emptyText="No missed calls with a full 7 days of follow-up in this range (an outcome filter, or a range ending within the last week, can leave none)."
@@ -64,6 +65,7 @@ export function VoicemailFollowup({ data }: { data: Followup | null }) {
       title="Voicemail follow-up"
       question="What happens after a caller leaves a voicemail?"
       takeaway={data && total ? `${pct(rate(data.booked_7d, total))} of voicemails turned into a booking within 7 days; ${pct(rate(total - data.callback_7d, total))} never called again.` : null}
+      journey
       loading={data === null}
       empty={total === 0}
       emptyText="No voicemails with a full 7 days of follow-up in this range (an outcome filter, or a range ending within the last week, can leave none)."
@@ -97,6 +99,7 @@ export function CallsToBook({ data }: { data: CountBucket[] | null }) {
       title="Calls needed to book"
       question="How many calls does a booking caller make, including that one?"
       takeaway={total ? `${pct(rate(multi, total))} of booking callers needed two or more calls (counted over their full history).` : null}
+      journey
       loading={data === null}
       empty={total === 0}
     >
@@ -124,6 +127,7 @@ export function DaysToBook({ data }: { data: CountBucket[] | null }) {
       title="Days from first call to booking"
       question="How long from a caller's first-ever call to their booking?"
       takeaway={total ? `${pct(rate(rows[0].count, total))} book on their first day; ${pct(rate(rows[10].count + rows[9].count, total))} take more than two weeks.` : null}
+      journey
       loading={data === null}
       empty={total === 0}
     >
@@ -163,6 +167,7 @@ export function NewVsReturning({ data }: { data: CallerSegment[] | null }) {
           : null
       }
       wide
+      journey
       loading={data === null}
       empty={total === 0}
     >

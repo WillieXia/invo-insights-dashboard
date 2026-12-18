@@ -8,16 +8,43 @@ from datetime import UTC, date, datetime, timedelta
 
 import psycopg
 
+from . import buckets
 from .db import cursor, describe
 
 SHUTDOWN_WAIT_SECONDS = 15
 
 log = logging.getLogger(__name__)
 
-GRAIN_HASH = (
-    "hashtextextended(concat_ws('|', COALESCE(campaign_id, '~'), location_id, COALESCE(outcome, '~'), "
-    "answered, COALESCE(agent_id, '~')), 0)::numeric"
+GRAIN = "COALESCE(campaign_id, '~'), location_id, COALESCE(outcome, '~'), answered"
+GRAIN_HASH = f"hashtextextended(concat_ws('|', {GRAIN}), 0)::numeric"
+AGENT_HASH = f"hashtextextended(concat_ws('|', {GRAIN}, agent_id), 0)::numeric"
+
+
+def _weight(kind: int, index: int) -> int:
+    return (kind * 7919 + index + 1) * 2654435761 % 1000003 + 1
+
+
+def _weights(kind: int, columns: tuple[str, ...]) -> str:
+    return "ARRAY[" + ", ".join(str(_weight(kind, i)) for i in range(len(columns))) + "]"
+
+
+def _weighted(kind: int, columns: tuple[str, ...]) -> str:
+    return "(" + " + ".join(f"{name} * {_weight(kind, i)}" for i, name in enumerate(columns)) + ")"
+
+
+HOUR = buckets.hour_sql("started_at")
+DURATION = buckets.duration_bucket_sql("duration_seconds")
+VALUE = f"CASE WHEN outcome = 'booked' AND revenue_usd IS NOT NULL THEN {buckets.value_bucket_sql('revenue_usd')} END"
+CALL_BUCKETS = (
+    f"({_weights(0, buckets.HOUR_COLUMNS)})[{HOUR} + 1] + ({_weights(1, buckets.DURATION_COLUMNS)})[{DURATION} + 1]"
+    f" + COALESCE(({_weights(2, buckets.VALUE_COLUMNS)})[{VALUE} + 1], 0)"
 )
+ROW_BUCKETS = (
+    f"{_weighted(0, buckets.HOUR_COLUMNS)} + {_weighted(1, buckets.DURATION_COLUMNS)}"
+    f" + {_weighted(2, buckets.VALUE_COLUMNS)}"
+)
+CALL_AGENT_BUCKETS = f"({_weights(1, buckets.DURATION_COLUMNS)})[{DURATION} + 1]"
+ROW_AGENT_BUCKETS = _weighted(1, buckets.DURATION_COLUMNS)
 LIVE_META = """
     SELECT min(first_at) AS first_call, max(last_at) AS last_call,
            min(first_at) FILTER (WHERE NOT is_pseudo) AS first_real,
@@ -39,23 +66,49 @@ CALLS_BY_DAY = f"""
 c AS (
     SELECT (started_at AT TIME ZONE 'UTC')::date AS day, is_pseudo, count(*) AS calls,
            COALESCE(sum(revenue_usd), 0) AS revenue,
+           sum(duration_seconds) AS seconds,
            sum({GRAIN_HASH}) AS grain,
            COALESCE(sum({GRAIN_HASH} * revenue_usd), 0) AS grain_revenue,
+           sum({GRAIN_HASH} * duration_seconds) AS grain_seconds,
+           sum({GRAIN_HASH} * ({CALL_BUCKETS})) AS grain_buckets,
+           COALESCE(sum({AGENT_HASH}) FILTER (WHERE agent_id IS NOT NULL), 0) AS agent_grain,
+           COALESCE(sum({AGENT_HASH} * revenue_usd) FILTER (WHERE agent_id IS NOT NULL), 0) AS agent_revenue,
+           COALESCE(sum({AGENT_HASH} * duration_seconds) FILTER (WHERE agent_id IS NOT NULL), 0) AS agent_seconds,
+           COALESCE(sum({AGENT_HASH} * ({CALL_AGENT_BUCKETS})) FILTER (WHERE agent_id IS NOT NULL), 0)
+               AS agent_buckets,
            min(started_at) AS first_at, max(started_at) AS last_at,
            count(*) FILTER (WHERE campaign_id IS NULL) AS unattributed
     FROM calls GROUP BY 1, 2
 ),
-d AS (
-    SELECT day, is_pseudo, sum(calls) AS calls, sum(revenue) AS revenue,
+r AS (
+    SELECT day, is_pseudo, sum(calls) AS calls, sum(revenue) AS revenue, sum(duration_seconds) AS seconds,
            sum({GRAIN_HASH} * calls) AS grain,
-           sum({GRAIN_HASH} * revenue) AS grain_revenue
+           sum({GRAIN_HASH} * revenue) AS grain_revenue,
+           sum({GRAIN_HASH} * duration_seconds) AS grain_seconds,
+           sum({GRAIN_HASH} * ({ROW_BUCKETS})) AS grain_buckets
     FROM calls_daily GROUP BY 1, 2
+),
+a AS (
+    SELECT day, is_pseudo, sum({AGENT_HASH} * calls) AS agent_grain,
+           sum({AGENT_HASH} * revenue) AS agent_revenue,
+           sum({AGENT_HASH} * duration_seconds) AS agent_seconds,
+           sum({AGENT_HASH} * ({ROW_AGENT_BUCKETS})) AS agent_buckets
+    FROM agents_daily GROUP BY 1, 2
+),
+d AS (
+    SELECT day, is_pseudo, r.calls, r.revenue, r.seconds, r.grain, r.grain_revenue, r.grain_seconds,
+           r.grain_buckets, COALESCE(a.agent_grain, 0) AS agent_grain, COALESCE(a.agent_revenue, 0) AS agent_revenue,
+           COALESCE(a.agent_seconds, 0) AS agent_seconds, COALESCE(a.agent_buckets, 0) AS agent_buckets
+    FROM r FULL JOIN a USING (day, is_pseudo)
 )"""
 DAY_ROWS = """
 SELECT day, is_pseudo,
        COALESCE(c.calls, 0) AS calls, COALESCE(d.calls, 0) AS rolled,
-       (c.calls, c.revenue, c.grain, c.grain_revenue)
-           IS NOT DISTINCT FROM (d.calls, d.revenue, d.grain, d.grain_revenue) AS matches{meta}
+       (c.calls, c.revenue, c.seconds, c.grain, c.grain_revenue, c.grain_seconds, c.grain_buckets, c.agent_grain,
+        c.agent_revenue, c.agent_seconds, c.agent_buckets)
+           IS NOT DISTINCT FROM (d.calls, d.revenue, d.seconds, d.grain, d.grain_revenue, d.grain_seconds,
+                                 d.grain_buckets, d.agent_grain, d.agent_revenue, d.agent_seconds,
+                                 d.agent_buckets) AS matches{meta}
 FROM c FULL JOIN d USING (day, is_pseudo)
 """
 RECONCILE_SQL = f"WITH {CALLS_BY_DAY}{DAY_ROWS.format(meta='')}"
@@ -144,7 +197,7 @@ def run_once() -> State:
         _state.meta_matches = meta_matches
         _state.meta_error = meta_error
     if mismatched:
-        log.error("calls_daily differs from calls on %d days", len(mismatched))
+        log.error("calls_daily or agents_daily differs from calls on %d days", len(mismatched))
     if meta_matches is False:
         log.error("calls_meta is missing or differs from calls")
     return snapshot()

@@ -55,14 +55,14 @@ def test_future_public_tables_are_readable_by_the_dashboard(client):
     )
 
 
-@pytest.mark.parametrize("table", ("public.calls_daily", "public.calls_meta"))
+@pytest.mark.parametrize("table", ("public.calls_daily", "public.agents_daily", "public.calls_meta"))
 @pytest.mark.parametrize("privilege", ("INSERT", "UPDATE", "DELETE", "TRUNCATE"))
 def test_dashboard_can_only_read_the_rollup(client, table, privilege):
     assert scalar("SELECT has_table_privilege('dashboard_role', %s, 'SELECT')", (table,))
     assert not scalar("SELECT has_table_privilege('dashboard_role', %s, %s)", (table, privilege))
 
 
-@pytest.mark.parametrize("table", ("public.calls_daily", "public.calls_meta"))
+@pytest.mark.parametrize("table", ("public.calls_daily", "public.agents_daily", "public.calls_meta"))
 @pytest.mark.parametrize("privilege", ("INSERT", "UPDATE", "DELETE", "TRUNCATE"))
 def test_only_the_triggers_write_the_rollup(client, table, privilege):
     assert scalar("SELECT has_table_privilege('pipeline_role', %s, 'SELECT')", (table,))
