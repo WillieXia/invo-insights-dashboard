@@ -225,7 +225,7 @@ class SourceQuality(BaseModel):
     answered: int
     booked: int
     qualified_leads: int
-    open_leads: int
+    open_leads: int | None
     revenue: float
 
 
@@ -275,14 +275,16 @@ class Insights(BaseModel):
     duration_bands: list[DurationBand]
     sources: list[SourceQuality]
     heatmap: list[HeatCell]
-    missed: Followup
-    voicemail: Followup
-    calls_to_book: list[CountBucket]
-    days_to_book: list[CountBucket]
-    segments: list[CallerSegment]
+    missed: Followup | None
+    voicemail: Followup | None
+    calls_to_book: list[CountBucket] | None
+    days_to_book: list[CountBucket] | None
+    segments: list[CallerSegment] | None
     value_bins: list[CountBucket]
     value_stats: ValueStats
     agents: list[AgentStat]
+    estimated: bool
+    journey_status: Literal["ready", "updating"]
 
 
 class QualityCheck(BaseModel):

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 470" width="1100" height="470" font-family="Arial, Helvetica, sans-serif"><title>Insights reads daily rollups for long ranges</title><desc>Triggers on calls keep calls_daily and agents_daily with bucket counts; loads rebuild call_journey. Insights reads rollups for ranges over 30 days, calls for shorter ones, and call_journey for caller history.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><rect width="1100" height="470" fill="#ffffff"/>
+<text x="30" y="40" font-size="22" font-weight="bold" fill="#1f2933">Insights reads daily rollups for long ranges</text>
+<text x="30" y="62" font-size="13" fill="#6b7280">Exact counts everywhere; percentiles and medians estimated within one bucket on ranges over 30 days</text>
+<rect x="30" y="200" width="170" height="70" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="115" y="230" font-size="15" font-weight="bold" fill="#1f2933" text-anchor="middle">calls</text>
+<text x="115" y="250" font-size="11" fill="#4b5563" text-anchor="middle">one row per call</text>
+<rect x="290" y="90" width="250" height="90" rx="8" fill="#e6f4f1" stroke="#0d9488" stroke-width="1.5"/>
+<text x="415" y="116" font-size="15" font-weight="bold" fill="#1f2933" text-anchor="middle">calls_daily</text>
+<text x="415" y="136" font-size="11" fill="#4b5563" text-anchor="middle">day, campaign, office, outcome, answered</text>
+<text x="415" y="152" font-size="11" fill="#4b5563" text-anchor="middle">calls, revenue, seconds</text>
+<text x="415" y="168" font-size="11" fill="#4b5563" text-anchor="middle">h00-h23, d00-d48, v00-v40 counts</text>
+<rect x="290" y="200" width="250" height="70" rx="8" fill="#e6f4f1" stroke="#0d9488" stroke-width="1.5"/>
+<text x="415" y="226" font-size="15" font-weight="bold" fill="#1f2933" text-anchor="middle">agents_daily</text>
+<text x="415" y="246" font-size="11" fill="#4b5563" text-anchor="middle">same grain + agent</text>
+<text x="415" y="261" font-size="11" fill="#4b5563" text-anchor="middle">calls, revenue, seconds, d00-d48</text>
+<rect x="290" y="300" width="250" height="70" rx="8" fill="#fdf2e3" stroke="#d97706" stroke-width="1.5"/>
+<text x="415" y="326" font-size="15" font-weight="bold" fill="#1f2933" text-anchor="middle">call_journey</text>
+<text x="415" y="346" font-size="11" fill="#4b5563" text-anchor="middle">journey flags + filter columns</text>
+<text x="415" y="361" font-size="11" fill="#4b5563" text-anchor="middle">rebuilt at the end of every load</text>
+<line x1="200" y1="225" x2="288" y2="145" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="200" y1="235" x2="288" y2="235" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="200" y1="250" x2="288" y2="330" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="210" y="178" font-size="11" fill="#0d9488">triggers, same</text>
+<text x="210" y="192" font-size="11" fill="#0d9488">transaction</text>
+<text x="205" y="305" font-size="11" fill="#d97706">load</text>
+<rect x="640" y="90" width="200" height="90" rx="8" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="740" y="118" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">Range over 30 days</text>
+<text x="740" y="138" font-size="11" fill="#4b5563" text-anchor="middle">whole days from rollups</text>
+<text x="740" y="154" font-size="11" fill="#4b5563" text-anchor="middle">edge days from calls</text>
+<text x="740" y="170" font-size="11" fill="#4b5563" text-anchor="middle">estimated: true</text>
+<rect x="640" y="200" width="200" height="70" rx="8" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="740" y="228" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">30 days or less</text>
+<text x="740" y="248" font-size="11" fill="#4b5563" text-anchor="middle">per call, all exact</text>
+<rect x="640" y="300" width="200" height="70" rx="8" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="740" y="326" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">Caller history</text>
+<text x="740" y="346" font-size="11" fill="#4b5563" text-anchor="middle">call_journey only, any range</text>
+<text x="740" y="361" font-size="11" fill="#4b5563" text-anchor="middle">stale: "updating"</text>
+<line x1="540" y1="150" x2="638" y2="135" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="540" y1="235" x2="638" y2="150" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="200" y1="210" x2="638" y2="230" stroke="#9aa0a6" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<line x1="540" y1="335" x2="638" y2="335" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="920" y="180" width="150" height="110" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="995" y="210" font-size="14" font-weight="bold" fill="#1f2933" text-anchor="middle">/api/insights</text>
+<text x="995" y="232" font-size="11" fill="#4b5563" text-anchor="middle">estimated</text>
+<text x="995" y="248" font-size="11" fill="#4b5563" text-anchor="middle">journey_status</text>
+<text x="995" y="270" font-size="11" fill="#4b5563" text-anchor="middle">"≈ estimated" tags</text>
+<line x1="840" y1="135" x2="918" y2="210" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="840" y1="235" x2="918" y2="235" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="840" y1="335" x2="918" y2="262" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="30" y="420" font-size="12" fill="#4b5563">Guards: only the calls triggers or a flagged rebuild can write the rollups; reconcile compares every day (bucket checksums included) every 30 minutes;</text>
+<text x="30" y="438" font-size="12" fill="#4b5563">a mismatched day sends ranges touching it back to the per-call path. CI replays inserts, deletes, updates and truncates and requires zero drift.</text>
+</svg>

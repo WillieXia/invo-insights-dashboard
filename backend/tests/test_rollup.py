@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 import psycopg
 import pytest
 
-from app import queries, reconcile
+from app import buckets, queries, reconcile
 from app.db import SESSION_OPTIONS, cursor, one
 from app.filters import Filters
 
@@ -278,14 +278,14 @@ ROLLED_UP = {
     "location_id": "location_id",
     "outcome": "outcome",
     "answered": "answered",
-    "agent_id": "agent_id",
     "is_pseudo": "is_pseudo",
     "revenue_usd": "revenue",
+    "duration_seconds": "duration_seconds",
 }
+AGENTS_ONLY = {"agent_id"}
 NOT_ROLLED_UP = {
     "call_id",
     "ended_at",
-    "duration_seconds",
     "caller_number_hash",
     "tracking_number",
     "marketing_channel",
@@ -314,14 +314,46 @@ def _columns(table: str) -> set[str]:
 
 
 def test_every_calls_column_has_a_rollup_decision(client):
-    undecided = _columns("calls") - ROLLED_UP.keys() - NOT_ROLLED_UP
+    decided = ROLLED_UP.keys() | AGENTS_ONLY | NOT_ROLLED_UP
+    undecided = _columns("calls") - decided
     assert not undecided, f"add {sorted(undecided)} to ROLLED_UP or NOT_ROLLED_UP and update calls_daily if rolled up"
-    assert not (ROLLED_UP.keys() & NOT_ROLLED_UP)
-    assert ROLLED_UP.keys() | NOT_ROLLED_UP == _columns("calls")
+    assert not (ROLLED_UP.keys() & NOT_ROLLED_UP) and not (AGENTS_ONLY & (ROLLED_UP.keys() | NOT_ROLLED_UP))
+    assert decided == _columns("calls")
 
 
-def test_rollup_table_matches_the_rolled_up_columns(client):
-    assert _columns("calls_daily") == set(ROLLED_UP.values()) | {"calls"}
+def test_rollup_tables_match_the_rolled_up_columns(client):
+    every_bucket = set(buckets.HOUR_COLUMNS) | set(buckets.DURATION_COLUMNS) | set(buckets.VALUE_COLUMNS)
+    assert _columns("calls_daily") == set(ROLLED_UP.values()) | {"calls"} | every_bucket
+    assert _columns("agents_daily") == set(ROLLED_UP.values()) | AGENTS_ONLY | {"calls"} | set(buckets.DURATION_COLUMNS)
+
+
+def test_database_buckets_match_the_python_buckets(client):
+    with cursor() as cur:
+        cur.execute("SELECT kind, array_agg(name ORDER BY idx) AS names FROM rollup_buckets() GROUP BY 1")
+        names = {r["kind"]: tuple(r["names"]) for r in cur.fetchall()}
+        assert names == {
+            "hour": buckets.HOUR_COLUMNS,
+            "duration": buckets.DURATION_COLUMNS,
+            "value": buckets.VALUE_COLUMNS,
+        }
+        seconds = list(range(1, 2000))
+        cur.execute(
+            f"SELECT array_agg({buckets.duration_bucket_sql('s')} ORDER BY s) AS b FROM unnest(%s::int[]) s",
+            (seconds,),
+        )
+        assert one(cur)["b"] == [buckets.duration_bucket(s) for s in seconds]
+        revenue = [i / 4 for i in range(0, 4800)]
+        cur.execute(
+            f"SELECT array_agg({buckets.value_bucket_sql('r')} ORDER BY r) AS b FROM unnest(%s::numeric[]) r",
+            (revenue,),
+        )
+        assert one(cur)["b"] == [buckets.value_bucket(r) for r in revenue]
+
+
+def test_bands_and_value_bins_line_up_with_bucket_edges():
+    assert set(queries.DURATION_BANDS) <= set(buckets.DURATION_EDGES)
+    assert queries.VALUE_BIN % buckets.VALUE_STEP == 0
+    assert buckets.VALUE_EDGES[-1] == 10 * queries.VALUE_BIN
 
 
 def test_calls_changes_are_mirrored_by_triggers(client):
@@ -338,7 +370,10 @@ def test_calls_changes_are_mirrored_by_triggers(client):
         assert any(c.startswith("search_path=") for c in rows[name]["proconfig"])
 
 
-@pytest.mark.parametrize("table,guard", [("calls_daily", "calls_daily_guard"), ("calls_meta", "calls_meta_guard")])
+@pytest.mark.parametrize(
+    "table,guard",
+    [("calls_daily", "calls_daily_guard"), ("agents_daily", "agents_daily_guard"), ("calls_meta", "calls_meta_guard")],
+)
 def test_direct_rollup_writes_are_guarded(client, table, guard):
     with cursor() as cur:
         cur.execute(

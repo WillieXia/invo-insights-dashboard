@@ -50,6 +50,7 @@ export function AgentBoard({ agents }: { agents: AgentStat[] | null }) {
   const max = Math.max(0.01, average.rate, ...selected.map((r) => r.rate));
   return (
     <InsightCard
+      estimated
       title="Agent comparison"
       question={`Booking rate on answered calls. "Vs expected" adjusts for each agent's mix of sources. Agents need ${MIN_CALLS}+ calls.`}
       takeaway={

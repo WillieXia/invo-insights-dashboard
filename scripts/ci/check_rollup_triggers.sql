@@ -1,18 +1,64 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
-CREATE TEMP VIEW rollup_drift AS
-WITH expected AS (
-    SELECT (started_at AT TIME ZONE 'UTC')::date AS day, campaign_id, location_id, outcome, answered, agent_id,
-           is_pseudo, count(*)::integer AS calls, COALESCE(sum(revenue_usd), 0) AS revenue
-    FROM calls GROUP BY 1, 2, 3, 4, 5, 6, 7
-),
-actual AS (
-    SELECT day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, calls, revenue FROM calls_daily
-)
-(SELECT * FROM expected EXCEPT ALL SELECT * FROM actual)
-UNION ALL
-(SELECT * FROM actual EXCEPT ALL SELECT * FROM expected);
+DO $$
+DECLARE
+    calls_cols text;
+    calls_counts text;
+    agent_cols text;
+    agent_counts text;
+BEGIN
+    SELECT string_agg(quote_ident(name), ', ' ORDER BY kind, idx),
+           string_agg(format('count(*) FILTER (WHERE %s = %s) AS %I',
+                             CASE kind WHEN 'hour' THEN 'hour_bucket' WHEN 'duration' THEN 'duration_bucket'
+                                       ELSE 'value_bucket' END, idx, name), ', ' ORDER BY kind, idx),
+           string_agg(quote_ident(name), ', ' ORDER BY kind, idx) FILTER (WHERE kind = 'duration'),
+           string_agg(format('count(*) FILTER (WHERE duration_bucket = %s) AS %I', idx, name), ', '
+                      ORDER BY kind, idx) FILTER (WHERE kind = 'duration')
+    INTO calls_cols, calls_counts, agent_cols, agent_counts
+    FROM rollup_buckets();
+    EXECUTE $v$
+        CREATE TEMP VIEW calls_bucketed AS
+        SELECT (started_at AT TIME ZONE 'UTC')::date AS day, agent_id, campaign_id, location_id, outcome, answered,
+               is_pseudo, revenue_usd, duration_seconds,
+               extract(hour FROM started_at AT TIME ZONE 'UTC')::int AS hour_bucket,
+               CASE WHEN duration_seconds < 60 THEN duration_seconds / 5
+                    WHEN duration_seconds < 300 THEN 12 + (duration_seconds - 60) / 15
+                    WHEN duration_seconds < 900 THEN 28 + (duration_seconds - 300) / 30
+                    ELSE 48 END AS duration_bucket,
+               CASE WHEN outcome = 'booked' AND revenue_usd IS NOT NULL
+                    THEN least(floor(revenue_usd / 25), 40)::int END AS value_bucket
+        FROM calls
+    $v$;
+    EXECUTE format($v$
+        CREATE TEMP VIEW rollup_drift AS
+        WITH calls_expected AS (
+            SELECT day, campaign_id, location_id, outcome, answered, is_pseudo, count(*) AS calls,
+                   COALESCE(sum(revenue_usd), 0) AS revenue, sum(duration_seconds) AS duration_seconds, %2$s
+            FROM calls_bucketed GROUP BY 1, 2, 3, 4, 5, 6
+        ), calls_actual AS (
+            SELECT day, campaign_id, location_id, outcome, answered, is_pseudo, calls::bigint, revenue,
+                   duration_seconds::bigint, %1$s
+            FROM calls_daily
+        ), agents_expected AS (
+            SELECT day, agent_id, campaign_id, location_id, outcome, answered, is_pseudo, count(*) AS calls,
+                   COALESCE(sum(revenue_usd), 0) AS revenue, sum(duration_seconds) AS duration_seconds, %4$s
+            FROM calls_bucketed WHERE agent_id IS NOT NULL GROUP BY 1, 2, 3, 4, 5, 6, 7
+        ), agents_actual AS (
+            SELECT day, agent_id, campaign_id, location_id, outcome, answered, is_pseudo, calls::bigint, revenue,
+                   duration_seconds::bigint, %3$s
+            FROM agents_daily
+        )
+        SELECT 'calls_daily' AS tbl, count(*) AS rows FROM (
+            (SELECT * FROM calls_expected EXCEPT ALL SELECT * FROM calls_actual)
+            UNION ALL (SELECT * FROM calls_actual EXCEPT ALL SELECT * FROM calls_expected)) x
+        UNION ALL
+        SELECT 'agents_daily', count(*) FROM (
+            (SELECT * FROM agents_expected EXCEPT ALL SELECT * FROM agents_actual)
+            UNION ALL (SELECT * FROM agents_actual EXCEPT ALL SELECT * FROM agents_expected)) x
+    $v$, calls_cols, calls_counts, agent_cols, agent_counts);
+END
+$$;
 
 CREATE TEMP VIEW meta_drift AS
 SELECT m.version,
@@ -33,10 +79,10 @@ FROM calls_meta m,
 CREATE TEMP TABLE rollup_steps (ord integer GENERATED ALWAYS AS IDENTITY, step text, drift bigint, rolled bigint, meta_drifted boolean, meta_version bigint);
 CREATE FUNCTION pg_temp.record_step(label text) RETURNS void LANGUAGE sql AS $$
     INSERT INTO rollup_steps (step, drift, rolled, meta_drifted, meta_version)
-    SELECT label, (SELECT count(*) FROM rollup_drift), (SELECT count(*) FROM calls_daily),
+    SELECT label, (SELECT sum(rows) FROM rollup_drift), (SELECT count(*) FROM calls_daily),
            COALESCE((SELECT drifted FROM meta_drift), true), (SELECT version FROM meta_drift)
 $$;
-GRANT SELECT ON rollup_drift, meta_drift TO pipeline_role;
+GRANT SELECT ON rollup_drift, calls_bucketed, meta_drift TO pipeline_role;
 GRANT INSERT, SELECT ON rollup_steps TO pipeline_role;
 
 SELECT pg_temp.record_step('loaded');
@@ -71,6 +117,14 @@ SELECT pg_temp.record_step('admin update');
 
 UPDATE calls SET agent_id = agent_id WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id LIMIT 100);
 SELECT pg_temp.record_step('no-op update');
+
+UPDATE calls SET duration_seconds = duration_seconds + 7, started_at = started_at + interval '20 minutes'
+WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id DESC LIMIT 150);
+SELECT pg_temp.record_step('duration and hour change inside a group');
+
+UPDATE calls SET agent_id = CASE WHEN agent_id IS NULL THEN 'rollup_check_agent' ELSE NULL END
+WHERE call_id IN (SELECT call_id FROM calls ORDER BY call_id LIMIT 60);
+SELECT pg_temp.record_step('agent change');
 
 SET LOCAL invo.rollup_rebuild = on;
 UPDATE calls_meta SET real_calls = 0, pseudo_calls = 0;
@@ -107,6 +161,10 @@ BEGIN
         'UPDATE calls_daily SET calls = calls WHERE false',
         'INSERT INTO calls_daily SELECT * FROM calls_daily WHERE false',
         'TRUNCATE calls_daily',
+        'DELETE FROM agents_daily WHERE false',
+        'UPDATE agents_daily SET calls = calls WHERE false',
+        'INSERT INTO agents_daily SELECT * FROM agents_daily WHERE false',
+        'TRUNCATE agents_daily',
         'DELETE FROM calls_meta WHERE false',
         'UPDATE calls_meta SET version = version WHERE false',
         'INSERT INTO calls_meta (id) SELECT id FROM calls_meta WHERE false',
@@ -131,7 +189,7 @@ DECLARE
 BEGIN
     SELECT string_agg(step || ' (' || drift || ' rows differ)', ', ') INTO bad FROM rollup_steps WHERE drift > 0;
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION 'calls_daily drifted from calls after: %', bad;
+        RAISE EXCEPTION 'calls_daily or agents_daily drifted from calls after: %', bad;
     END IF;
     SELECT string_agg(step, ', ') INTO bad FROM rollup_steps WHERE meta_drifted;
     IF bad IS NOT NULL THEN
@@ -139,12 +197,12 @@ BEGIN
     END IF;
     SELECT string_agg(s.step, ', ') INTO bad
     FROM (SELECT step, meta_version, lag(meta_version) OVER (ORDER BY ord) AS previous FROM rollup_steps) s
-    WHERE s.previous IS NOT NULL AND s.step <> 'no-op update' AND s.meta_version <= s.previous;
+    WHERE s.previous IS NOT NULL AND s.step NOT IN ('no-op update', 'agent change') AND s.meta_version <= s.previous;
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'calls_meta version did not advance after: %', bad;
     END IF;
-    IF (SELECT meta_version <> lag FROM (SELECT step, meta_version, lag(meta_version) OVER (ORDER BY ord)
-                                         FROM rollup_steps) s WHERE step = 'no-op update') THEN
+    IF (SELECT bool_or(meta_version <> lag) FROM (SELECT step, meta_version, lag(meta_version) OVER (ORDER BY ord)
+                                                  FROM rollup_steps) s WHERE step IN ('no-op update', 'agent change')) THEN
         RAISE EXCEPTION 'an update that changed no filter values still bumped the calls_meta version';
     END IF;
     IF (SELECT rolled FROM rollup_steps WHERE step = 'loaded') = 0 THEN

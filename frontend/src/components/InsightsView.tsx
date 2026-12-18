@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { Filters, Insights } from "../types";
 import { AgentBoard } from "./insights/AgentBoard";
@@ -7,6 +7,7 @@ import { KeyFindings } from "./insights/KeyFindings";
 import { QualifiedPool, ValueDistribution } from "./insights/BookingValue";
 import { CallsToBook, DaysToBook, MissedRecovery, NewVsReturning, VoicemailFollowup } from "./insights/CallerJourneys";
 import { BookingRateByLength, DurationByOutcome } from "./insights/DurationCharts";
+import { InsightStatus } from "./insights/InsightCard";
 import { SourceQualityMap } from "./insights/SourceQualityMap";
 import { BusyContext } from "./Loading";
 
@@ -77,9 +78,13 @@ export function InsightsView({ filters, refreshTick }: Props) {
   const data = loaded && loaded.key === key ? loaded.data : null;
   const busy = pending || (data === null && error === null);
   const hasOutcomeFilter = (filters?.outcomes.length ?? 0) > 0;
+  const estimated = data?.estimated ?? false;
+  const journeyUpdating = data?.journey_status === "updating";
+  const status = useMemo(() => ({ estimated, journeyUpdating }), [estimated, journeyUpdating]);
 
   return (
     <BusyContext.Provider value={busy}>
+    <InsightStatus.Provider value={status}>
     <div className="insights">
       {error && (
         <p className="error" role="alert">
@@ -123,6 +128,7 @@ export function InsightsView({ filters, refreshTick }: Props) {
         <AgentBoard agents={data?.agents ?? null} />
       </Group>
     </div>
+    </InsightStatus.Provider>
     </BusyContext.Provider>
   );
 }

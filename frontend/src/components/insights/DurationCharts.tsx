@@ -35,6 +35,7 @@ export function DurationByOutcome({ data }: { data: DurationSpread[] | null }) {
       title="Call duration by outcome"
       question="Does call length influence the outcome?"
       takeaway={takeaway}
+      estimated
       loading={data === null}
       empty={rows.length === 0}
     >

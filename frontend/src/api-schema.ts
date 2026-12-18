@@ -153,14 +153,16 @@ export interface Insights {
   duration_bands: DurationBand[];
   sources: SourceQuality[];
   heatmap: HeatCell[];
-  missed: Followup;
-  voicemail: Followup;
-  calls_to_book: CountBucket[];
-  days_to_book: CountBucket[];
-  segments: CallerSegment[];
+  missed: Followup | null;
+  voicemail: Followup | null;
+  calls_to_book: CountBucket[] | null;
+  days_to_book: CountBucket[] | null;
+  segments: CallerSegment[] | null;
   value_bins: CountBucket[];
   value_stats: ValueStats;
   agents: AgentStat[];
+  estimated: boolean;
+  journey_status: "ready" | "updating";
 }
 
 export interface LocationOption {
@@ -263,7 +265,7 @@ export interface SourceQuality {
   answered: number;
   booked: number;
   qualified_leads: number;
-  open_leads: number;
+  open_leads: number | null;
   revenue: number;
 }
 

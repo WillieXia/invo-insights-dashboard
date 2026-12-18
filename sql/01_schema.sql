@@ -75,20 +75,90 @@ CREATE TABLE IF NOT EXISTS calls (
     is_pseudo boolean NOT NULL DEFAULT false
 );
 
+CREATE OR REPLACE FUNCTION rollup_buckets() RETURNS TABLE (kind text, idx integer, name text)
+LANGUAGE sql IMMUTABLE AS $fn$
+    SELECT 'hour', i, format('h%s', lpad(i::text, 2, '0')) FROM generate_series(0, 23) i
+    UNION ALL
+    SELECT 'duration', i, format('d%s', lpad(i::text, 2, '0')) FROM generate_series(0, 48) i
+    UNION ALL
+    SELECT 'value', i, format('v%s', lpad(i::text, 2, '0')) FROM generate_series(0, 40) i
+$fn$;
+
+CREATE OR REPLACE FUNCTION rollup_source_columns() RETURNS text
+LANGUAGE sql IMMUTABLE AS $fn$
+    SELECT 'started_at, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, revenue_usd, duration_seconds'
+$fn$;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'calls_daily' AND column_name = 'agent_id') THEN
+        DROP TABLE calls_daily;
+    END IF;
+END
+$$;
+
 CREATE TABLE IF NOT EXISTS calls_daily (
     day date NOT NULL,
     campaign_id text,
     location_id text NOT NULL,
     outcome text,
     answered boolean NOT NULL,
-    agent_id text,
     is_pseudo boolean NOT NULL,
     calls integer NOT NULL,
-    revenue numeric NOT NULL
+    revenue numeric NOT NULL,
+    duration_seconds bigint NOT NULL
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS calls_daily_grain_idx ON calls_daily
-    (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo) NULLS NOT DISTINCT;
+    (day, campaign_id, location_id, outcome, answered, is_pseudo) NULLS NOT DISTINCT;
+
+CREATE TABLE IF NOT EXISTS agents_daily (
+    day date NOT NULL,
+    agent_id text NOT NULL,
+    campaign_id text,
+    location_id text NOT NULL,
+    outcome text,
+    answered boolean NOT NULL,
+    is_pseudo boolean NOT NULL,
+    calls integer NOT NULL,
+    revenue numeric NOT NULL,
+    duration_seconds bigint NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agents_daily_grain_idx ON agents_daily
+    (day, agent_id, campaign_id, location_id, outcome, answered, is_pseudo) NULLS NOT DISTINCT;
+
+DO $$
+DECLARE
+    b record;
+    hours text;
+    durations text;
+    vals text;
+BEGIN
+    FOR b IN SELECT * FROM rollup_buckets() ORDER BY kind, idx LOOP
+        EXECUTE format('ALTER TABLE calls_daily ADD COLUMN IF NOT EXISTS %I integer NOT NULL DEFAULT 0', b.name);
+        IF b.kind = 'duration' THEN
+            EXECUTE format('ALTER TABLE agents_daily ADD COLUMN IF NOT EXISTS %I integer NOT NULL DEFAULT 0', b.name);
+        END IF;
+    END LOOP;
+    SELECT string_agg(quote_ident(name), ' + ' ORDER BY idx) FILTER (WHERE kind = 'hour'),
+           string_agg(quote_ident(name), ' + ' ORDER BY idx) FILTER (WHERE kind = 'duration'),
+           string_agg(quote_ident(name), ' + ' ORDER BY idx) FILTER (WHERE kind = 'value')
+    INTO hours, durations, vals
+    FROM rollup_buckets();
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'calls_daily_buckets_add_up') THEN
+        EXECUTE format(
+            'ALTER TABLE calls_daily ADD CONSTRAINT calls_daily_buckets_add_up CHECK (%s = calls AND %s = calls '
+            'AND (%s = 0 OR (outcome = ''booked'' AND %s <= calls)))',
+            hours, durations, vals, vals
+        );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'agents_daily_buckets_add_up') THEN
+        EXECUTE format('ALTER TABLE agents_daily ADD CONSTRAINT agents_daily_buckets_add_up CHECK (%s = calls)', durations);
+    END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS calls_meta (
     id boolean PRIMARY KEY DEFAULT true CHECK (id),
@@ -126,15 +196,86 @@ ALTER TABLE locations ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAUL
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS is_pseudo boolean NOT NULL DEFAULT false;
 
+CREATE OR REPLACE FUNCTION rollup_upsert_sql(changed text) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path = public, pg_temp AS $fn$
+DECLARE
+    all_cols text;
+    all_sums text;
+    all_sets text;
+    agent_cols text;
+    agent_sums text;
+    agent_sets text;
+BEGIN
+    SELECT string_agg(quote_ident(name), ', ' ORDER BY kind, idx),
+           string_agg(format('COALESCE(sum(sign) FILTER (WHERE %s = %s), 0)', left(kind, 1) || 'b', idx), ', '
+                      ORDER BY kind, idx),
+           string_agg(format('%1$I = d.%1$I + EXCLUDED.%1$I', name), ', ' ORDER BY kind, idx),
+           string_agg(quote_ident(name), ', ' ORDER BY kind, idx) FILTER (WHERE kind = 'duration'),
+           string_agg(format('COALESCE(sum(sign) FILTER (WHERE db = %s), 0)', idx), ', ' ORDER BY kind, idx)
+               FILTER (WHERE kind = 'duration'),
+           string_agg(format('%1$I = d.%1$I + EXCLUDED.%1$I', name), ', ' ORDER BY kind, idx)
+               FILTER (WHERE kind = 'duration')
+    INTO all_cols, all_sums, all_sets, agent_cols, agent_sums, agent_sets
+    FROM rollup_buckets();
+    RETURN format($q$
+        WITH s AS MATERIALIZED (
+            SELECT (started_at AT TIME ZONE 'UTC')::date AS day, campaign_id, location_id, outcome, answered, agent_id,
+                   is_pseudo, revenue_usd, duration_seconds, sign,
+                   extract(hour FROM started_at AT TIME ZONE 'UTC')::int AS hb,
+                   CASE WHEN duration_seconds < 60 THEN duration_seconds / 5
+                        WHEN duration_seconds < 300 THEN 12 + (duration_seconds - 60) / 15
+                        WHEN duration_seconds < 900 THEN 28 + (duration_seconds - 300) / 30
+                        ELSE 48 END AS db,
+                   CASE WHEN outcome = 'booked' AND revenue_usd IS NOT NULL
+                        THEN least(floor(revenue_usd / 25), 40)::int END AS vb
+            FROM (%1$s) c
+        ), agents AS (
+            INSERT INTO agents_daily AS d (day, agent_id, campaign_id, location_id, outcome, answered, is_pseudo,
+                                           calls, revenue, duration_seconds, %5$s)
+            SELECT day, agent_id, campaign_id, location_id, outcome, answered, is_pseudo, sum(sign),
+                   COALESCE(sum(sign * revenue_usd), 0), sum(sign * duration_seconds), %6$s
+            FROM s
+            WHERE agent_id IS NOT NULL
+            GROUP BY 1, 2, 3, 4, 5, 6, 7
+            ORDER BY 1, 2, 3, 4, 5, 6, 7
+            ON CONFLICT (day, agent_id, campaign_id, location_id, outcome, answered, is_pseudo)
+            DO UPDATE SET calls = d.calls + EXCLUDED.calls, revenue = d.revenue + EXCLUDED.revenue,
+                          duration_seconds = d.duration_seconds + EXCLUDED.duration_seconds, %7$s
+        )
+        INSERT INTO calls_daily AS d (day, campaign_id, location_id, outcome, answered, is_pseudo,
+                                      calls, revenue, duration_seconds, %2$s)
+        SELECT day, campaign_id, location_id, outcome, answered, is_pseudo, sum(sign),
+               COALESCE(sum(sign * revenue_usd), 0), sum(sign * duration_seconds), %3$s
+        FROM s
+        GROUP BY 1, 2, 3, 4, 5, 6
+        ORDER BY 1, 2, 3, 4, 5, 6
+        ON CONFLICT (day, campaign_id, location_id, outcome, answered, is_pseudo)
+        DO UPDATE SET calls = d.calls + EXCLUDED.calls, revenue = d.revenue + EXCLUDED.revenue,
+                      duration_seconds = d.duration_seconds + EXCLUDED.duration_seconds, %4$s
+    $q$, changed, all_cols, all_sums, all_sets, agent_cols, agent_sums, agent_sets);
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION rollup_upsert_sql(text) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION rollup_fill(changed text) RETURNS void
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$
+BEGIN
+    EXECUTE rollup_upsert_sql(changed);
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION rollup_fill(text) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION calls_daily_apply() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
 DECLARE
-    cols constant text := 'started_at, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, revenue_usd';
+    cols constant text := rollup_source_columns();
     changed text;
     negative bigint;
 BEGIN
     IF TG_OP = 'TRUNCATE' THEN
-        TRUNCATE calls_daily;
+        TRUNCATE calls_daily, agents_daily;
         RETURN NULL;
     ELSIF TG_OP = 'INSERT' THEN
         changed := format('SELECT %s, 1 AS sign FROM new_rows', cols);
@@ -143,32 +284,23 @@ BEGIN
     ELSE
         changed := format('SELECT %1$s, 1 AS sign FROM new_rows UNION ALL SELECT %1$s, -1 FROM old_rows', cols);
     END IF;
-    EXECUTE format($q$
-        INSERT INTO calls_daily AS d (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo,
-                                      calls, revenue)
-        SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome, answered, agent_id,
-               is_pseudo, sum(sign), COALESCE(sum(sign * revenue_usd), 0)
-        FROM (%s) s
-        GROUP BY 1, 2, 3, 4, 5, 6, 7
-        HAVING sum(sign) <> 0 OR COALESCE(sum(sign * revenue_usd), 0) <> 0
-        ORDER BY 1, 2, 3, 4, 5, 6, 7
-        ON CONFLICT (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo)
-        DO UPDATE SET calls = d.calls + EXCLUDED.calls, revenue = d.revenue + EXCLUDED.revenue
-    $q$, changed);
+    EXECUTE rollup_upsert_sql(changed);
     IF TG_OP <> 'INSERT' THEN
         EXECUTE format($q$
             WITH days AS (SELECT DISTINCT (started_at AT TIME ZONE 'UTC')::date AS day FROM (%s) s)
-            SELECT count(*) FILTER (WHERE d.calls < 0 OR (d.calls = 0 AND d.revenue <> 0))
-            FROM calls_daily d JOIN days USING (day)
+            SELECT (SELECT count(*) FROM calls_daily d JOIN days USING (day)
+                    WHERE d.calls < 0 OR (d.calls = 0 AND (d.revenue <> 0 OR d.duration_seconds <> 0)))
+                 + (SELECT count(*) FROM agents_daily d JOIN days USING (day)
+                    WHERE d.calls < 0 OR (d.calls = 0 AND (d.revenue <> 0 OR d.duration_seconds <> 0)))
         $q$, changed) INTO negative;
         IF negative > 0 THEN
-            RAISE EXCEPTION 'calls_daily no longer matches calls for % groups; rebuild it with sql/02_rollup.sql',
+            RAISE EXCEPTION 'rollups no longer match calls for % groups; rebuild them with sql/02_rollup.sql',
                 negative;
         END IF;
         EXECUTE format($q$
-            DELETE FROM calls_daily d
-            WHERE d.calls = 0
-              AND d.day IN (SELECT DISTINCT (started_at AT TIME ZONE 'UTC')::date FROM (%s) s)
+            WITH days AS (SELECT DISTINCT (started_at AT TIME ZONE 'UTC')::date AS day FROM (%s) s),
+            gone AS (DELETE FROM agents_daily d WHERE d.calls = 0 AND d.day IN (SELECT day FROM days))
+            DELETE FROM calls_daily d WHERE d.calls = 0 AND d.day IN (SELECT day FROM days)
         $q$, changed);
     END IF;
     RETURN NULL;
@@ -350,12 +482,14 @@ BEGIN
     CREATE OR REPLACE TRIGGER calls_daily_on_truncate AFTER TRUNCATE ON calls
         FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_apply();
 
-    INSERT INTO calls_daily (day, campaign_id, location_id, outcome, answered, agent_id, is_pseudo, calls, revenue)
-    SELECT (started_at AT TIME ZONE 'UTC')::date, campaign_id, location_id, outcome, answered, agent_id, is_pseudo,
-           count(*), COALESCE(sum(revenue_usd), 0)
-    FROM calls
-    WHERE NOT EXISTS (SELECT 1 FROM calls_daily)
-    GROUP BY 1, 2, 3, 4, 5, 6, 7;
+    CREATE OR REPLACE TRIGGER agents_daily_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON agents_daily
+        FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
+
+    IF NOT EXISTS (SELECT 1 FROM calls_daily)
+       OR (NOT EXISTS (SELECT 1 FROM agents_daily) AND EXISTS (SELECT 1 FROM calls WHERE agent_id IS NOT NULL)) THEN
+        TRUNCATE calls_daily, agents_daily;
+        EXECUTE rollup_upsert_sql(format('SELECT %s, 1 AS sign FROM calls', rollup_source_columns()));
+    END IF;
 
     CREATE OR REPLACE TRIGGER calls_meta_guard BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON calls_meta
         FOR EACH STATEMENT EXECUTE FUNCTION calls_daily_guard();
@@ -383,6 +517,20 @@ BEGIN
 END
 $$;
 
+DO $$
+BEGIN
+    IF to_regclass('public.call_journey') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = 'call_journey'
+                         AND column_name = 'caller_number_hash') THEN
+        DROP TABLE call_journey;
+        IF to_regclass('public.call_journey_state') IS NOT NULL THEN
+            DELETE FROM call_journey_state;
+        END IF;
+    END IF;
+END
+$$;
+
 CREATE TABLE IF NOT EXISTS call_journey (
     include_pseudo boolean NOT NULL,
     started_at timestamptz NOT NULL,
@@ -395,6 +543,13 @@ CREATE TABLE IF NOT EXISTS call_journey (
     first_booking boolean NOT NULL,
     calls_to_book integer,
     days_to_book integer,
+    caller_number_hash text NOT NULL,
+    campaign_id text,
+    location_id text NOT NULL,
+    outcome text,
+    answered boolean NOT NULL,
+    revenue_usd numeric(10, 2),
+    is_pseudo boolean NOT NULL,
     PRIMARY KEY (include_pseudo, started_at, call_id)
 );
 
@@ -443,4 +598,5 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA raw GRANT USAGE ON SEQUENCES TO pipeline_role
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dashboard_role;
 
 REVOKE INSERT, DELETE, TRUNCATE ON calls_daily FROM pipeline_role;
+REVOKE INSERT, DELETE, TRUNCATE ON agents_daily FROM pipeline_role;
 REVOKE INSERT, DELETE, TRUNCATE ON calls_meta FROM pipeline_role;
