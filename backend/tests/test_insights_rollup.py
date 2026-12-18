@@ -146,9 +146,12 @@ def test_estimates_interpolate_inside_the_bucket():
     assert buckets.estimate(buckets.DURATION_EDGES, [0] * len(counts), 0.5) == 0.0
 
 
-@pytest.mark.parametrize("zone,ok", [("America/New_York", True), ("Asia/Kolkata", False), ("America/St_Johns", False)])
+@pytest.mark.parametrize(
+    "zone,ok",
+    [("America/New_York", True), ("Asia/Kolkata", False), ("America/St_Johns", False), ("Australia/Lord_Howe", False)],
+)
 def test_offices_off_the_whole_hour_keep_insights_exact(client, zone, ok):
-    f = Filters(start=datetime(2026, 1, 1, tzinfo=UTC), end=datetime(2026, 3, 1, tzinfo=UTC), sources=(), outcomes=())
+    f = Filters(start=datetime(2026, 1, 1, tzinfo=UTC), end=datetime(2026, 7, 1, tzinfo=UTC), sources=(), outcomes=())
     zones = sql.SQL("SELECT %(zone)s::text AS timezone UNION ALL SELECT 'America/Chicago'")
     with cursor() as cur:
         assert queries._whole_hour_offsets(cur, f, zones, {"zone": zone}) is ok

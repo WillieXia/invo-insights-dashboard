@@ -29,11 +29,11 @@ All times are UTC. "Now" is the latest call in the data, not the wall clock, so 
 | Role | Used by | Can do |
 |---|---|---|
 | admin | `scripts/load.ps1` schema step | create and change tables |
-| `pipeline_role` | the load | read, insert, delete and truncate rows; no updates, no new tables, no server files |
+| `pipeline_role` | the load | read, insert, delete and truncate rows, and maintain (analyze) `call_journey` after rebuilding it; no updates, no new tables, no server files |
 | `dashboard_role` | the API | read the clean tables only; no access to `raw`, every session read-only |
 
 ## How data gets in
-`scripts/load.ps1` reads `.env`, applies `sql/01_schema.sql` as the admin in one transaction (so a migration that rebuilds a rollup is never visible half done), then runs `sql/02_load.sql` as `pipeline_role` in one transaction:
+`scripts/load.ps1` reads `.env`, applies `sql/01_schema.sql` as the admin in one transaction (so a migration that rebuilds a rollup is never visible half done; the one-time upgrade to the rollup layout in #50 rebuilds both rollups in about 2 minutes on 7.9M calls, during which dashboard requests that read them wait, so run it in a quiet window), then runs `sql/02_load.sql` as `pipeline_role` in one transaction:
 1. Truncate the raw and clean tables
 2. `\copy` the three CSVs from `data/` into `raw.*` unchanged
 3. Insert into the clean tables, casting types, keeping only the newest version of each call (by `updated_at`), and setting `dq_flag` to `missing_campaign` or `answered_no_outcome`
@@ -157,7 +157,7 @@ The caller-history parts of Insights (open leads, missed-call and voicemail foll
 
 ### Long ranges read the daily rollups
 
-Ranges longer than 30 days read `calls_daily` and `agents_daily` for whole UTC days and `calls` only for the partial first and last day, the same way the Overview does. Ranges of 30 days or less, any range the rollup health checks don't trust, and any range while an office's time zone is off the whole hour (India, Newfoundland and similar, because the rollups count calls per UTC hour) read `calls` call by call. The response says which path ran in `estimated`.
+Ranges longer than 30 days read `calls_daily` and `agents_daily` for whole UTC days and `calls` only for the partial first and last day, the same way the Overview does. Ranges of 30 days or less, any range the rollup health checks don't trust, and any range in which an office's time zone is off the whole hour on any day (India, Newfoundland, Lord Howe and similar, because the rollups count calls per UTC hour) read `calls` call by call. The response says which path ran in `estimated`.
 
 - **Exact on both paths:** source quality, answer rate by local hour and weekday, call length bands, booking value chart, average call length and booking value, agent calls, bookings, revenue and expected bookings, and every caller-history section.
 - **Estimated on the rollup path:** call length percentiles (p10 to p90) per outcome, median booking value, and each agent's median call length. They are interpolated inside count buckets, so each is within one bucket of the exact value: 5 s up to a minute, 15 s up to 5 minutes, 30 s up to 15 minutes, $25 for booking value. Calls of 15 minutes or more, and bookings of $1,000 or more, fall in one open bucket and are reported at its lower edge. The cards that show estimates carry an "≈ estimated" tag.

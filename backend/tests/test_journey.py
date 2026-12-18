@@ -113,11 +113,11 @@ WITH f AS MATERIALIZED ({{filtered}})
 SELECT
   (SELECT COALESCE(json_object_agg(source_id, n), '{{{{}}}}'::json) FROM (
      SELECT source_id, count(*) AS n FROM (
-       SELECT DISTINCT ON (f.caller_number_hash) f.source_id FROM f
+       SELECT DISTINCT ON (COALESCE(f.caller_number_hash, f.call_id)) f.source_id FROM f
        WHERE f.outcome = 'qualified_lead' AND NOT EXISTS (
          SELECT 1 FROM calls b WHERE b.caller_number_hash = f.caller_number_hash AND b.outcome = 'booked'
          AND b.started_at >= f.started_at AND (%(incl)s OR NOT b.is_pseudo))
-       ORDER BY f.caller_number_hash, f.started_at DESC, f.call_id) o GROUP BY 1) s) AS open_leads,
+       ORDER BY COALESCE(f.caller_number_hash, f.call_id), f.started_at DESC, f.call_id) o GROUP BY 1) s) AS open_leads,
   ({_followup("missed")}) AS missed,
   ({_followup("voicemail")}) AS voicemail,
   (SELECT COALESCE(json_agg(x ORDER BY x.calls_to_book, x.days_to_book), '[]'::json) FROM (

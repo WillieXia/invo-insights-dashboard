@@ -688,9 +688,11 @@ def _journey_sections(where: sql.Composable) -> dict[str, sql.Composable]:
         "open_leads": _json_rows(
             sql.SQL(
                 "SELECT source_id, count(*) AS open_leads FROM ("
-                'SELECT DISTINCT ON (c.caller_number_hash COLLATE "C") {source_id} AS source_id {scope} '
+                'SELECT DISTINCT ON (COALESCE(c.caller_number_hash, c.call_id) COLLATE "C") '
+                "{source_id} AS source_id {scope} "
                 "AND {outcome} = 'qualified_lead' AND NOT c.booked_later "
-                'ORDER BY c.caller_number_hash COLLATE "C", c.started_at DESC, c.call_id) o GROUP BY 1'
+                'ORDER BY COALESCE(c.caller_number_hash, c.call_id) COLLATE "C", c.started_at DESC, c.call_id'
+                ") o GROUP BY 1"
             ).format(source_id=SOURCE_ID_EXPR, scope=scope, outcome=OUTCOME_EXPR),
             "source_id",
         ),
@@ -1006,7 +1008,8 @@ LOCATION_ZONES = sql.SQL("SELECT timezone FROM locations")
 WHOLE_HOUR_OFFSETS = sql.SQL(
     "SELECT COALESCE(bool_and(extract(minute FROM (v.t AT TIME ZONE COALESCE(z.timezone, 'UTC')) "
     "- (v.t AT TIME ZONE 'UTC')) = 0), true) AS ok "
-    "FROM ({zones}) z CROSS JOIN (VALUES (%(start)s::timestamptz), (%(end)s::timestamptz)) v(t)"
+    "FROM ({zones}) z CROSS JOIN (SELECT generate_series(%(start)s::timestamptz, %(end)s::timestamptz, "
+    "interval '1 day') AS t UNION ALL SELECT %(end)s::timestamptz) v"
 )
 
 

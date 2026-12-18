@@ -29,7 +29,7 @@ export function InsightCard({ title, question, takeaway, loading, empty, emptyTe
           <h2>
             {title}
             {estimated && status.estimated && (
-              <span className="estimate-tag" title="Ranges over 30 days read daily rollups, so medians and percentiles here are estimated within one bucket (a few seconds of call time, or $25 of booking value).">
+              <span className="estimate-tag" title="Ranges over 30 days read daily rollups, so medians and percentiles here are estimated within one bucket: 5 to 30 seconds of call time, or $25 of booking value. Values of 15 minutes or more show as 15 minutes, and booking values of $1,000 or more show as $1,000.">
                 ≈ estimated
               </span>
             )}
