@@ -83,3 +83,19 @@ def test_cache_keeps_only_the_most_recent_entries(ranges, monkeypatch):
         insights.get_insights(f)
     assert len(insights._cache) == 2
     assert [key[0] for key in insights._cache] == ranges[1:]
+
+
+def test_entries_expire_even_if_no_write_was_seen(ranges, monkeypatch):
+    insights.get_insights(ranges[0])
+    clock = insights.time.monotonic() + insights.CACHE_SECONDS + 1
+    monkeypatch.setattr(insights.time, "monotonic", lambda: clock)
+    calls = []
+    real = insights._insights_query
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(insights, "_insights_query", counting)
+    insights.get_insights(ranges[0])
+    assert calls == [1]

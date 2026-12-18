@@ -59,7 +59,7 @@ The full dataset is 7.9M calls, and every view answers in seconds:
 - **One query per view:** Insights computes every section in a single statement over one materialized filtered set.
 - **Caches and indexes:**
   - The filter options are cached until the data's version changes.
-  - Insights responses are kept in API memory (the 200 most recent), keyed on the filters, the data version and the caller-history build. A repeat 6-month view takes about 0.06 s instead of 6 s, and the next load invalidates every entry.
+  - Insights responses are kept in API memory (the 200 most recent), keyed on the filters, the data version and the caller-history build. A repeat 6-month view takes about 0.06 s instead of 6 s, the next load or any data change invalidates every entry, and entries expire after 30 minutes regardless.
   - Composite indexes on `(filter column, started_at)` cover the filtered reads.
 - **Resilience:**
   - A busy connection pool is retried once, then returns a clear `503`.

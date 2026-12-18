@@ -1,4 +1,5 @@
 import threading
+import time
 from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime, timedelta
@@ -22,12 +23,13 @@ FOLLOW_UP_DAYS = 7
 ROLLUP_INSIGHT_DAYS = 30
 PERCENTILES = {"p10": 0.1, "p25": 0.25, "p50": 0.5, "p75": 0.75, "p90": 0.9}
 CACHE_SIZE = 200
+CACHE_SECONDS = 1800.0
 
 
 LATEST_CALL = sql.SQL("(SELECT max(started_at) FROM calls WHERE (%(incl)s OR NOT is_pseudo))")
 JOURNEY_BUILT = "SELECT max(built_at) AS built_at FROM call_journey_state WHERE follow_up_days = %(follow)s"
 
-_cache: OrderedDict[tuple, dict] = OrderedDict()
+_cache: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
 _cache_lock = threading.Lock()
 
 
@@ -55,15 +57,19 @@ def _cached(key: tuple | None) -> dict | None:
         hit = _cache.get(key)
         if hit is None:
             return None
+        stored_at, result = hit
+        if time.monotonic() - stored_at > CACHE_SECONDS:
+            del _cache[key]
+            return None
         _cache.move_to_end(key)
-        return deepcopy(hit)
+        return deepcopy(result)
 
 
 def _remember(key: tuple | None, result: dict) -> None:
     if key is None:
         return
     with _cache_lock:
-        _cache[key] = deepcopy(result)
+        _cache[key] = (time.monotonic(), deepcopy(result))
         _cache.move_to_end(key)
         while len(_cache) > CACHE_SIZE:
             _cache.popitem(last=False)
