@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" width="1000" height="330" font-family="Arial, Helvetica, sans-serif"><title>Caller-history sections in one pass</title><desc>Four separate scans of call_journey are replaced by one scan with filtered counts, then reshaped in Python.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><rect width="1000" height="330" fill="#ffffff"/>
+<text x="30" y="40" font-size="22" font-weight="bold" fill="#1f2933">Caller-history sections in one pass</text>
+<text x="30" y="62" font-size="13" fill="#6b7280">1-year range on 7.9M calls: 4.4 s of scans becomes about 1 s</text>
+<text x="30" y="100" font-size="14" font-weight="bold" fill="#9a3412">Before: four scans</text>
+<rect x="30" y="112" width="170" height="34" rx="6" fill="#fdf2e3" stroke="#d97706"/><text x="115" y="134" font-size="12" text-anchor="middle" fill="#1f2933">missed follow-up</text>
+<rect x="30" y="152" width="170" height="34" rx="6" fill="#fdf2e3" stroke="#d97706"/><text x="115" y="174" font-size="12" text-anchor="middle" fill="#1f2933">voicemail follow-up</text>
+<rect x="30" y="192" width="170" height="34" rx="6" fill="#fdf2e3" stroke="#d97706"/><text x="115" y="214" font-size="12" text-anchor="middle" fill="#1f2933">calls / days to book</text>
+<rect x="30" y="232" width="170" height="34" rx="6" fill="#fdf2e3" stroke="#d97706"/><text x="115" y="254" font-size="12" text-anchor="middle" fill="#1f2933">new vs returning</text>
+<rect x="250" y="160" width="170" height="60" rx="8" fill="#eef0f2" stroke="#9aa0a6"/><text x="335" y="186" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2933">call_journey</text><text x="335" y="205" font-size="11" text-anchor="middle" fill="#4b5563">~4.2M rows a year</text>
+<line x1="200" y1="129" x2="248" y2="175" stroke="#d97706" marker-end="url(#arrow)"/><line x1="200" y1="169" x2="248" y2="185" stroke="#d97706" marker-end="url(#arrow)"/><line x1="200" y1="209" x2="248" y2="195" stroke="#d97706" marker-end="url(#arrow)"/><line x1="200" y1="249" x2="248" y2="205" stroke="#d97706" marker-end="url(#arrow)"/>
+<text x="520" y="100" font-size="14" font-weight="bold" fill="#0f766e">After: one scan</text>
+<rect x="520" y="160" width="190" height="60" rx="8" fill="#e6f4f1" stroke="#0d9488"/><text x="615" y="186" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2933">one pass</text><text x="615" y="205" font-size="11" text-anchor="middle" fill="#4b5563">count(*) FILTER (...) per field</text>
+<line x1="420" y1="190" x2="518" y2="190" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="770" y="160" width="200" height="60" rx="8" fill="#eef2ff" stroke="#6366f1"/><text x="870" y="186" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2933">_journey_result</text><text x="870" y="205" font-size="11" text-anchor="middle" fill="#4b5563">same response shape as before</text>
+<line x1="710" y1="190" x2="768" y2="190" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="30" y="305" font-size="12" fill="#4b5563">Open leads keep their own DISTINCT ON query. test_journey.py still compares every section with a live reference query.</text>
+</svg>
