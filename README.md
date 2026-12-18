@@ -34,6 +34,7 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
 
 ## What I'd do differently with more time
 - **More realistic pseudo data:** data was generated improperly with Haiku. Created data based on existing trends causing unrealistic trends.
+- **Find ways to optimize writes:** partitioned loading per hourly trigger.
 - **Precompute the presets:** compute the 30-day, 90-day, 6-month and 1-year views right after each load.
 - **Split Insights:** run its sections as several Postgres queries in parallel, instead of one large one.
 - **Tune Postgres on a real server:**
