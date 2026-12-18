@@ -24,7 +24,7 @@ export function OutcomesBySourceChart({ data }: { data: BreakdownRow[] | null })
             <XAxis type="number" tick={{ fontSize: 11, fill: "#5f7f7a" }} axisLine={false} tickLine={false} />
             <YAxis
               type="category"
-              dataKey="source"
+              dataKey="label"
               width={210}
               tick={{ fontSize: 12, fill: "#12332f" }}
               axisLine={false}
