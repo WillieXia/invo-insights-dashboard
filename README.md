@@ -1,4 +1,4 @@
-﻿# invo-insights-dashboard
+# invo-insights-dashboard
 
 An inbound call dashboard for a marketing manager. It shows which marketing sources bring in the calls that matter, how those calls turn out, and what the ad spend returns (ROAS).
 - **Tabs:** Dashboard, Insights and Diagnostics.
@@ -8,6 +8,8 @@ An inbound call dashboard for a marketing manager. It shows which marketing sour
 **AI spend:** about $230 in Claude usage.
 
 ![Tech stack](docs/tech-stack.svg)
+
+More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each table), `request-flow.svg` (what a filter change requests), and one diagram per pull request.
 
 ## In scope
 - **Volume:** 5,000–10,000 calls a day.
