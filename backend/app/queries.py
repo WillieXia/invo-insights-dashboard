@@ -671,19 +671,59 @@ def _json_row(query: sql.Composable) -> sql.Composed:
     return sql.SQL("(SELECT row_to_json(x) FROM ({query}) x)").format(query=query)
 
 
+FOLLOWUP_ORIGINS = ("missed", "voicemail")
+FOLLOWUP_FIELDS = (
+    ("total", "true"),
+    ("callback_24h", "c.callback_24h"),
+    ("callback_7d", "c.callback_7d"),
+    ("booked_7d", "c.booked_7d"),
+)
+CALLS_TO_BOOK = range(1, 6)
+DAYS_TO_BOOK = range(0, 11)
+DAYS_BUCKET = (
+    "CASE WHEN c.days_to_book <= 7 THEN c.days_to_book WHEN c.days_to_book <= 14 THEN 8 "
+    "WHEN c.days_to_book <= 30 THEN 9 ELSE 10 END"
+)
+
+
+def _journey_pass() -> sql.Composable:
+    fields: list[sql.Composable] = []
+    for origin in FOLLOWUP_ORIGINS:
+        for name, cond in FOLLOWUP_FIELDS:
+            fields.append(
+                sql.SQL("count(*) FILTER (WHERE c.o = {} AND c.full_window AND {}) AS {}").format(
+                    sql.Literal(origin), sql.SQL(cast(LiteralString, cond)), sql.Identifier(f"{origin}_{name}")
+                )
+            )
+    for returning in (True, False):
+        scope = sql.SQL("c.answered AND c.is_returning = {}").format(sql.Literal(returning))
+        tag = "returning" if returning else "new"
+        fields += [
+            sql.SQL("count(*) FILTER (WHERE {}) AS {}").format(scope, sql.Identifier(f"{tag}_calls")),
+            sql.SQL("count(*) FILTER (WHERE {} AND c.o = 'booked') AS {}").format(
+                scope, sql.Identifier(f"{tag}_booked")
+            ),
+            sql.SQL("COALESCE(sum(c.revenue_usd) FILTER (WHERE {}), 0)::float8 AS {}").format(
+                scope, sql.Identifier(f"{tag}_revenue")
+            ),
+        ]
+    for k in CALLS_TO_BOOK:
+        fields.append(
+            sql.SQL("count(*) FILTER (WHERE c.first_booking AND least(c.calls_to_book, 5) = {}) AS {}").format(
+                sql.Literal(k), sql.Identifier(f"calls_{k}")
+            )
+        )
+    for k in DAYS_TO_BOOK:
+        fields.append(
+            sql.SQL("count(*) FILTER (WHERE c.first_booking AND {} = {}) AS {}").format(
+                sql.SQL(DAYS_BUCKET), sql.Literal(k), sql.Identifier(f"days_{k}")
+            )
+        )
+    return sql.SQL(", ").join(fields)
+
+
 def _journey_sections(where: sql.Composable) -> dict[str, sql.Composable]:
     scope = sql.SQL("FROM call_journey c WHERE c.include_pseudo = %(incl)s AND {where}").format(where=where)
-    window = sql.SQL("c.started_at <= {} - make_interval(days => %(follow)s)").format(LATEST_CALL)
-
-    def followup(origin: str) -> sql.Composable:
-        return _json_row(
-            sql.SQL(
-                "SELECT count(*) AS total, count(*) FILTER (WHERE c.callback_24h) AS callback_24h, "
-                "count(*) FILTER (WHERE c.callback_7d) AS callback_7d, "
-                "count(*) FILTER (WHERE c.booked_7d) AS booked_7d {scope} AND {outcome} = {origin} AND {window}"
-            ).format(scope=scope, outcome=OUTCOME_EXPR, origin=sql.Literal(origin), window=window)
-        )
-
     return {
         "open_leads": _json_rows(
             sql.SQL(
@@ -696,25 +736,30 @@ def _journey_sections(where: sql.Composable) -> dict[str, sql.Composable]:
             ).format(source_id=SOURCE_ID_EXPR, scope=scope, outcome=OUTCOME_EXPR),
             "source_id",
         ),
-        "missed": followup("missed"),
-        "voicemail": followup("voicemail"),
-        "journeys": _json_rows(
+        "journey": _json_row(
             sql.SQL(
-                "SELECT calls, days, count(*) AS count FROM (SELECT least(c.calls_to_book, 5)::int AS calls, "
-                "CASE WHEN c.days_to_book <= 7 THEN c.days_to_book WHEN c.days_to_book <= 14 THEN 8 "
-                "WHEN c.days_to_book <= 30 THEN 9 ELSE 10 END AS days {scope} AND c.first_booking) t "
-                "GROUP BY GROUPING SETS ((calls), (days))"
-            ).format(scope=scope),
-            "calls, days",
-        ),
-        "segments": _json_rows(
-            sql.SQL(
-                "SELECT c.is_returning, count(*) AS calls, count(*) FILTER (WHERE {outcome} = 'booked') AS booked, "
-                "COALESCE(sum(c.revenue_usd), 0)::float8 AS revenue {scope} AND c.answered GROUP BY 1"
-            ).format(outcome=OUTCOME_EXPR, scope=scope),
-            "is_returning",
+                "SELECT {fields} FROM (SELECT c.*, {outcome} AS o, "
+                "c.started_at <= {latest} - make_interval(days => %(follow)s) AS full_window {scope}) c"
+            ).format(fields=_journey_pass(), outcome=OUTCOME_EXPR, latest=LATEST_CALL, scope=scope)
         ),
     }
+
+
+def _journey_result(j: dict) -> dict:
+    out: dict = {origin: {name: j[f"{origin}_{name}"] for name, _ in FOLLOWUP_FIELDS} for origin in FOLLOWUP_ORIGINS}
+    out["segments"] = [
+        {
+            "is_returning": returning,
+            "calls": j[f"{tag}_calls"],
+            "booked": j[f"{tag}_booked"],
+            "revenue": j[f"{tag}_revenue"],
+        }
+        for returning, tag in ((False, "new"), (True, "returning"))
+        if j[f"{tag}_calls"]
+    ]
+    out["calls_to_book"] = [{"key": k, "count": j[f"calls_{k}"]} for k in CALLS_TO_BOOK if j[f"calls_{k}"]]
+    out["days_to_book"] = [{"key": k, "count": j[f"days_{k}"]} for k in DAYS_TO_BOOK if j[f"days_{k}"]]
+    return out
 
 
 def _query(ctes: list[sql.Composable], sections: dict[str, sql.Composable]) -> sql.Composed:
@@ -1054,9 +1099,7 @@ def get_insights(f: Filters) -> dict:
     for row in result["sources"]:
         row["open_leads"] = open_leads.get(row["source_id"], 0) if journey else None
     if journey:
-        journeys = result.pop("journeys")
-        result["calls_to_book"] = [{"key": r["calls"], "count": r["count"]} for r in journeys if r["calls"] is not None]
-        result["days_to_book"] = [{"key": r["days"], "count": r["count"]} for r in journeys if r["calls"] is None]
+        result.update(_journey_result(result.pop("journey")))
     else:
         for key in ("missed", "voicemail", "calls_to_book", "days_to_book", "segments"):
             result[key] = None
