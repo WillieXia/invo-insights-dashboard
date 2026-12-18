@@ -65,7 +65,7 @@ Tests:
 - Backend: `python -m pytest` in `backend/`.
 - Frontend: `npm run build` and `npm test` in `frontend/`.
 
-Detailed Design Decisions:
+# Detailed Design Decisions:
 ## Database design decisions
 - **Raw, then clean:**
   - CSVs land unchanged in `raw.*` tables. The load dedupes them, types them and flags bad rows into the production `calls`, `campaigns` and `locations`.
