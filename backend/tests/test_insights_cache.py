@@ -55,14 +55,40 @@ def test_a_rebuilt_journey_table_invalidates_the_cache(ranges, monkeypatch):
     assert calls == [1]
 
 
+def _count_queries(monkeypatch) -> list[int]:
+    calls: list[int] = []
+    real = insights._insights_query
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(insights, "_insights_query", counting)
+    return calls
+
+
 def test_a_new_data_version_invalidates_the_cache(ranges, monkeypatch):
     insights.get_insights(ranges[0])
     stored = insights.calls_meta.stored
     monkeypatch.setattr(insights.calls_meta, "stored", lambda cur: {**stored(cur), "version": -1})
-    with cursor() as cur:
-        built = insights._journey_built(cur, {"follow": insights.FOLLOW_UP_DAYS})
-        key = insights._cache_key(cur, ranges[0], built, False)
-    assert key is not None and key not in insights._cache
+    calls = _count_queries(monkeypatch)
+    insights.get_insights(ranges[0])
+    insights.get_insights(ranges[0])
+    assert calls == [1]
+
+
+def test_key_and_query_read_one_snapshot(ranges, monkeypatch):
+    seen = []
+    real = insights._journey_built
+
+    def built(cur, params):
+        cur.execute("SHOW transaction_isolation")
+        seen.append(one(cur)["transaction_isolation"])
+        return real(cur, params)
+
+    monkeypatch.setattr(insights, "_journey_built", built)
+    insights.get_insights(ranges[0])
+    assert seen == ["repeatable read"]
 
 
 def test_stale_journey_responses_are_not_cached(ranges, monkeypatch):

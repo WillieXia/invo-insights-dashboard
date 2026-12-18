@@ -491,6 +491,7 @@ def get_insights(f: Filters) -> dict:
     params["incl"] = f.include_pseudo
     params["follow"] = FOLLOW_UP_DAYS
     with cursor() as cur:
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         cur.execute("SET LOCAL statement_timeout = '20s'")
         built_at = _journey_built(cur, params)
         journey = built_at is not None
