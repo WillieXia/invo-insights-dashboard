@@ -20,7 +20,15 @@ An inbound call dashboard for a marketing manager. It shows which marketing sour
 - **Hosting:** it runs locally.
 
 # High Level Key Tradeoffs
-- Estimated data for 31+ days by rolling up data into daily buckets to significantly reduce table size. Percentile calculations might be slightly off, but law of large numbers proves neglibile difference.
+- **Speed over exactness on long ranges:**
+  - Ranges over 30 days read daily rollups instead of every call, cutting the rows read by orders of magnitude. A 1-year view went from timing out to about 7 s.
+  - Totals, rates and charts stay exact. Percentiles and medians are estimated within buckets (±2.5–15 s for call length, ±$12.50 for booking value). With thousands of calls per range the difference is negligible, and these numbers are marked "≈ estimated".
+- **Slower writes for always-current reads:** triggers update the rollups in the same transaction as every write to `calls`. Writes are about 10% slower and deletes about 85% slower, which suits a read-heavy dashboard loaded in batches.
+- **Slower loads for fast caller history:** each load rebuilds `call_journey` (2–5 min on 7.9M calls), so follow-up and journey charts read one table instead of searching every caller's history. Between a write and the next rebuild, those charts show "updating" rather than running a slow live query.
+- **Estimated ad spend:** the data has budgets, not billed spend, so spend is the daily budget × active time. ROAS and cost per booking are only as accurate as that estimate, and they are labelled as estimates.
+- **In-memory cache over shared infrastructure:**
+  - Repeat Insights views come from API memory (about 0.06 s instead of 6 s), with no Redis to run.
+  - Each API worker keeps its own copy, and a write that bypasses the triggers can be served stale for up to 30 minutes.
 
 ## Database design decisions
 - **Raw, then clean:**
