@@ -32,6 +32,40 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
   - Repeat Insights views come from API memory (about 0.06 s instead of 6 s), with no Redis to run.
   - Each API worker keeps its own copy, and a write that bypasses the triggers can be served stale for up to 30 minutes.
 
+## What I'd do differently with more time
+- **More realistic pseudo data:** data was generated improperly with Haiku. Created data based on existing trends causing unrealistic trends.
+- **Precompute the presets:** compute the 30-day, 90-day, 6-month and 1-year views right after each load.
+- **Split Insights:** run its sections as several Postgres queries in parallel, instead of one large one.
+- **Tune Postgres on a real server:**
+  - raise `work_mem` from 4 MB to 32 MB for sorting;
+  - raise `shared_buffers` to about 2 GB.
+
+## Start the stack
+Prerequisites: PostgreSQL 18 with `psql` on `PATH`, Python 3.12, Node 24, PowerShell.
+
+1. **Configure:**
+   - Copy `.env.example` to `.env` and set `PGPASSWORD` (admin).
+   - Set a password for `pipeline_role` with `ALTER ROLE pipeline_role PASSWORD '...'` and put it in `PIPELINE_PASSWORD`.
+   - Put the CSVs in `data/` (git-ignored).
+2. **Load:**
+   - Run `scripts/load.ps1`. It applies the schema, loads the data, and builds the rollups and caller history.
+   - Add `-Pseudo` to include synthetic history.
+3. **Indexes and API login:**
+   - As the admin, run `sql/03_indexes.sql` and `sql/04_dashboard_login.sql`, then set a password for `dashboard_role`.
+   - Copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`.
+4. **API:** from `backend/`, run these:
+   ```
+   python -m venv .venv
+   .venv/Scripts/pip install -r requirements.txt
+   .venv/Scripts/uvicorn app.main:app --port 8000
+   ```
+5. **Dashboard:** from `frontend/`, run `npm install` and then `npm run dev`. Open http://localhost:5173 (`/api` is proxied to port 8000).
+
+Tests:
+- Backend: `python -m pytest` in `backend/`.
+- Frontend: `npm run build` and `npm test` in `frontend/`.
+
+Detailed Design Decisions:
 ## Database design decisions
 - **Raw, then clean:**
   - CSVs land unchanged in `raw.*` tables. The load dedupes them, types them and flags bad rows into the production `calls`, `campaigns` and `locations`.
@@ -84,36 +118,3 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
   - Insights responses are kept in API memory, keyed on the filters and the data version.
   - A repeat 6-month view takes about 0.06 s instead of 6 s.
   - Any load invalidates the cache, and entries expire after 30 minutes.
-
-## What I'd do differently with more time
-- **More realistic pseudo data:** data was generated improperly with Haiku. Created data based on existing trends causing unrealistic trends.
-- **Precompute the presets:** compute the 30-day, 90-day, 6-month and 1-year views right after each load.
-- **Split Insights:** run its sections as several Postgres queries in parallel, instead of one large one.
-- **Tune Postgres on a real server:**
-  - raise `work_mem` from 4 MB to 32 MB for sorting;
-  - raise `shared_buffers` to about 2 GB.
-
-## Start the stack
-Prerequisites: PostgreSQL 18 with `psql` on `PATH`, Python 3.12, Node 24, PowerShell.
-
-1. **Configure:**
-   - Copy `.env.example` to `.env` and set `PGPASSWORD` (admin).
-   - Set a password for `pipeline_role` with `ALTER ROLE pipeline_role PASSWORD '...'` and put it in `PIPELINE_PASSWORD`.
-   - Put the CSVs in `data/` (git-ignored).
-2. **Load:**
-   - Run `scripts/load.ps1`. It applies the schema, loads the data, and builds the rollups and caller history.
-   - Add `-Pseudo` to include synthetic history.
-3. **Indexes and API login:**
-   - As the admin, run `sql/03_indexes.sql` and `sql/04_dashboard_login.sql`, then set a password for `dashboard_role`.
-   - Copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`.
-4. **API:** from `backend/`, run these:
-   ```
-   python -m venv .venv
-   .venv/Scripts/pip install -r requirements.txt
-   .venv/Scripts/uvicorn app.main:app --port 8000
-   ```
-5. **Dashboard:** from `frontend/`, run `npm install` and then `npm run dev`. Open http://localhost:5173 (`/api` is proxied to port 8000).
-
-Tests:
-- Backend: `python -m pytest` in `backend/`.
-- Frontend: `npm run build` and `npm test` in `frontend/`.
