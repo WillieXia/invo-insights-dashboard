@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-import { api } from "../api";
 import { formatUtc } from "../diagnostics";
 import type { DataQuality, QualityCheck } from "../types";
 
@@ -22,21 +20,7 @@ function level(check: QualityCheck): "ok" | "warning" | "error" | "info" {
 
 const LEVEL_TEXT = { ok: "Clean", warning: "Review", error: "Problem", info: "" } as const;
 
-export function DataQualityCard() {
-  const [report, setReport] = useState<DataQuality | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .dataQuality(controller.signal)
-      .then(setReport)
-      .catch((e: Error) => {
-        if (e.name !== "AbortError") setError(e.message);
-      });
-    return () => controller.abort();
-  }, []);
-
+export function DataQualityCard({ report }: { report: DataQuality | null | undefined }) {
   const loadedAt = report?.checks[0]?.loaded_at ?? null;
   const worst = [...(report?.by_source ?? [])].filter((s) => s.flagged > 0);
   const maxRate = Math.max(0.001, ...worst.map((s) => s.flagged / s.calls));
@@ -47,8 +31,8 @@ export function DataQualityCard() {
         <h2>Data quality of the last load</h2>
         {loadedAt && <span className="muted">Loaded {formatUtc(loadedAt)}</span>}
       </header>
-      {error && <p className="error">{error}</p>}
-      {!report && !error && <div className="skeleton chart-skeleton" />}
+      {report === null && <p className="error">The load audit could not be read; see the database status above.</p>}
+      {report === undefined && <div className="skeleton chart-skeleton" />}
       {report && report.checks.length === 0 && (
         <p className="empty">No audit yet. It is written each time the raw data is loaded; run the load again to create it.</p>
       )}

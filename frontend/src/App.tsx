@@ -22,14 +22,11 @@ import type {
   FilterOptions,
   Filters,
   Granularity,
-  HistoryPoint,
+  SeriesPoint,
   KpiSummary,
-  OfficeMetrics,
+  BreakdownRow,
   Outcome,
   RangeKey,
-  SourceHistoryPoint,
-  SourceOutcomes,
-  VolumePoint,
 } from "./types";
 
 const REFRESH_MS = 60 * 60 * 1000;
@@ -42,7 +39,7 @@ interface Snapshot {
 const HOURLY_MAX_DAYS = 31;
 
 type Tab = "dashboard" | "insights" | "diagnostics";
-type Feed = "sources" | "prior" | "offices" | "history" | "sourceHistory" | "volume";
+type Feed = "sources" | "prior" | "offices" | "history" | "sourceHistory";
 
 const IDLE_FEEDS: Record<Feed, boolean> = {
   sources: false,
@@ -50,7 +47,6 @@ const IDLE_FEEDS: Record<Feed, boolean> = {
   offices: false,
   history: false,
   sourceHistory: false,
-  volume: false,
 };
 
 function readTab(): Tab {
@@ -117,13 +113,12 @@ export default function App() {
     new URLSearchParams(window.location.search).get("view") === "hour" ? "hour" : "day",
   );
   const [summary, setSummary] = useState<KpiSummary | null>(null);
-  const [bySource, setBySource] = useState<SourceOutcomes[] | null>(null);
-  const [history, setHistory] = useState<{ key: string; points: HistoryPoint[] } | null>(null);
-  const [sourceHistory, setSourceHistory] = useState<{ key: string; rows: SourceHistoryPoint[] } | null>(null);
-  const [offices, setOffices] = useState<{ key: string; rows: OfficeMetrics[] } | null>(null);
+  const [bySource, setBySource] = useState<BreakdownRow[] | null>(null);
+  const [history, setHistory] = useState<{ key: string; points: SeriesPoint[] } | null>(null);
+  const [sourceHistory, setSourceHistory] = useState<{ key: string; rows: SeriesPoint[] } | null>(null);
+  const [offices, setOffices] = useState<{ key: string; rows: BreakdownRow[] } | null>(null);
   const [funnelOpen, setFunnelOpen] = useState<SourceMetric | null>(null);
   const funnelExpanded = funnelOpen !== null;
-  const [volume, setVolume] = useState<VolumePoint[] | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [pending, setPending] = useState<Record<Feed, boolean>>(IDLE_FEEDS);
@@ -196,7 +191,7 @@ export default function App() {
     mark("sources", true);
     setError(null);
     api
-      .outcomesBySource({ ...current, to: span.currentTo }, controller.signal)
+      .breakdown({ ...current, to: span.currentTo }, "source", controller.signal)
       .then((b) => {
         setSummary(summarize(b));
         setSummaryFor(settled);
@@ -222,7 +217,7 @@ export default function App() {
     const key = requestKey(settled.filters, null);
     mark("offices", true);
     api
-      .offices({ ...current, to: span.currentTo }, controller.signal)
+      .breakdown({ ...current, to: span.currentTo }, "office", controller.signal)
       .then((rows) => {
         setOffices({ key, rows });
         mark("offices", false);
@@ -246,7 +241,7 @@ export default function App() {
     const key = requestKey(settled.filters, volumeGranularity);
     mark("history", true);
     api
-      .history({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
+      .series({ ...current, to: span.currentTo }, volumeGranularity, "none", controller.signal)
       .then((points) => {
         setHistory({ key, points });
         mark("history", false);
@@ -270,7 +265,7 @@ export default function App() {
     const key = requestKey(settled.filters, volumeGranularity);
     mark("sourceHistory", true);
     api
-      .sourceHistory({ ...current, to: span.currentTo }, volumeGranularity, controller.signal)
+      .series({ ...current, to: span.currentTo }, volumeGranularity, "source", controller.signal)
       .then((rows) => {
         setSourceHistory({ key, rows });
         mark("sourceHistory", false);
@@ -288,27 +283,6 @@ export default function App() {
   }, [settled, volumeGranularity, funnelExpanded, mark]);
 
   useEffect(() => {
-    if (!requested || !requested.from || !requested.to) return;
-    const controller = new AbortController();
-    mark("volume", true);
-    api
-      .volume(requested, volumeGranularity, controller.signal)
-      .then((points) => {
-        setVolume(points);
-        mark("volume", false);
-      })
-      .catch((e: Error) => {
-        if (e.name === "AbortError") return;
-        setError(e.message);
-        mark("volume", false);
-      });
-    return () => {
-      controller.abort();
-      mark("volume", false);
-    };
-  }, [requested, volumeGranularity, mark]);
-
-  useEffect(() => {
     if (!settled || !settled.windows || !settled.filters.from || !settled.filters.to) {
       setPriorResult(null);
       return;
@@ -322,7 +296,7 @@ export default function App() {
     setPriorResult(null);
     mark("prior", true);
     api
-      .outcomesBySource({ ...settled.filters, from: prior.from, to: prior.to }, controller.signal)
+      .breakdown({ ...settled.filters, from: prior.from, to: prior.to }, "source", controller.signal)
       .then((b) => {
         setPriorResult({ for: settled, result: { status: "ok", summary: summarize(b), rows: b } });
         mark("prior", false);
@@ -364,7 +338,6 @@ export default function App() {
   const waiting = snapshot !== settled || settled === null;
   const sourcesBusy = waiting || pending.sources || summary === null;
   const priorBusy = sourcesBusy || pending.prior;
-  const volumeBusy = waiting || pending.volume || volume === null;
   const historyBusy = waiting || pending.history || historyPoints === null;
   const officesBusy = waiting || pending.offices || officeRows === null;
   const sourceHistoryBusy = funnelExpanded && (waiting || pending.sourceHistory);
@@ -525,10 +498,10 @@ export default function App() {
           />
           <span id="sources" />
           <CallTrend
-            data={volume}
+            data={historyPoints}
             granularity={volumeGranularity}
-            sources={bySource && bySource.filter((x) => x.total > 0)}
-            busy={volumeBusy}
+            sources={bySource && bySource.filter((x) => x.calls > 0)}
+            busy={historyBusy}
             sourcesBusy={sourcesBusy}
           />
           <SpendStrip

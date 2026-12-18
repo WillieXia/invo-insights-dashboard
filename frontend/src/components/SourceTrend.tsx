@@ -1,16 +1,16 @@
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatBucket } from "../format";
-import type { Granularity, SourceHistoryPoint } from "../types";
+import type { Granularity, SeriesPoint } from "../types";
 
 import { OTHER_KEY as OTHER, OTHER_NAME, SOURCE_PALETTE as PALETTE, TOP_SOURCES as TOP } from "./sourceColors";
 
-export type SourceMetric = "calls" | "answered" | "booked" | "qualified_leads";
+export type SourceMetric = "calls" | "answered" | "booked" | "qualified_lead";
 
 const count = new Intl.NumberFormat("en-US");
 
 interface Props {
   metric: SourceMetric;
-  rows: SourceHistoryPoint[] | null;
+  rows: SeriesPoint[] | null;
   granularity: Granularity;
   order?: string[];
 }
@@ -19,8 +19,9 @@ export function SourceTrend({ metric, rows, granularity, order }: Props) {
   const totals = new Map<string, number>();
   const names = new Map<string, string>([[OTHER, OTHER_NAME]]);
   for (const r of rows ?? []) {
-    totals.set(r.source_id, (totals.get(r.source_id) ?? 0) + r[metric]);
-    names.set(r.source_id, r.source);
+    const id = r.key ?? OTHER;
+    totals.set(id, (totals.get(id) ?? 0) + r[metric]);
+    names.set(id, r.label ?? OTHER_NAME);
   }
   const rankOf = (id: string) => {
     const at = order ? order.indexOf(id) : -1;
@@ -32,7 +33,7 @@ export function SourceTrend({ metric, rows, granularity, order }: Props) {
   const buckets = new Map<string, Record<string, number | string>>();
   for (const r of rows ?? []) {
     const point = buckets.get(r.bucket) ?? { bucket: r.bucket, total: 0 };
-    const key = top.includes(r.source_id) ? r.source_id : OTHER;
+    const key = r.key !== null && top.includes(r.key) ? r.key : OTHER;
     if (keys.includes(key)) point[key] = Number(point[key] ?? 0) + r[metric];
     point.total = Number(point.total) + r[metric];
     buckets.set(r.bucket, point);

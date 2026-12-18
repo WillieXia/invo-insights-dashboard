@@ -59,18 +59,10 @@ def _both(monkeypatch, fn, *args):
 
 @pytest.mark.parametrize("start,end", RANGES)
 @pytest.mark.parametrize("extra", FILTERS)
-def test_summary_matches_unrolled(monkeypatch, client, start, end, extra):
-    f = _filters(start, end, extra)
-    fast, slow = _both(monkeypatch, queries.get_summary, f)
-    same(fast, slow)
-
-
-@pytest.mark.parametrize("start,end", RANGES)
-@pytest.mark.parametrize("extra", FILTERS)
 def test_sources_and_offices_match_raw(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
-    for fn in (queries.get_outcomes_by_source, queries.get_offices):
-        fast, slow = _both(monkeypatch, fn, f)
+    for by in ("source", "office"):
+        fast, slow = _both(monkeypatch, queries.get_breakdown, f, by)
         same(fast, slow)
 
 
@@ -78,8 +70,8 @@ def test_sources_and_offices_match_raw(monkeypatch, client, start, end, extra):
 @pytest.mark.parametrize("extra", FILTERS)
 def test_daily_series_match_raw(monkeypatch, client, start, end, extra):
     f = _filters(start, end, extra)
-    for fn in (queries.get_volume, queries.get_history, queries.get_source_history):
-        fast, slow = _both(monkeypatch, fn, f, "day")
+    for by in ("none", "source"):
+        fast, slow = _both(monkeypatch, queries.get_series, f, "day", by)
         same(fast, slow)
 
 
@@ -186,16 +178,16 @@ def test_sessions_bucket_days_in_utc(client):
 def test_unhealthy_rollup_falls_back_to_calls(monkeypatch, client, granularity):
     f = _filters(*RANGES[1], {"include_pseudo": True})
     expected = {
-        "summary": queries.get_summary(f),
-        "offices": queries.get_offices(f),
-        "history": queries.get_history(f, granularity),
+        "sources": queries.get_breakdown(f, "source"),
+        "offices": queries.get_breakdown(f, "office"),
+        "series": queries.get_series(f, granularity, "none"),
     }
     used = _spy(monkeypatch)
     monkeypatch.setattr(queries, "_check_rollup", lambda cur: {"ok": False, "message": "broken"})
     actual = {
-        "summary": queries.get_summary(f),
-        "offices": queries.get_offices(f),
-        "history": queries.get_history(f, granularity),
+        "sources": queries.get_breakdown(f, "source"),
+        "offices": queries.get_breakdown(f, "office"),
+        "series": queries.get_series(f, granularity, "none"),
     }
     assert used and not any(used)
     same(actual, expected)
@@ -245,7 +237,7 @@ def test_rollup_queries_share_one_connection(monkeypatch, client):
         return real()
 
     monkeypatch.setattr(queries, "cursor", counting)
-    queries.get_summary(_filters(*RANGES[0], {"include_pseudo": True}))
+    queries.get_breakdown(_filters(*RANGES[0], {"include_pseudo": True}), "source")
     assert len(checkouts) == 1
 
 
@@ -414,8 +406,8 @@ def test_mismatched_days_switch_only_their_ranges_to_calls(monkeypatch, client, 
     bad = date(2026, 8, 31) if inside else date(2026, 7, 1)
     monkeypatch.setattr(reconcile, "snapshot", lambda: _state(mismatched=frozenset({(bad, True)})))
     used = _spy(monkeypatch)
-    queries.get_summary(f)
-    assert used == [expected]
+    queries.get_breakdown(f, "source")
+    assert used and set(used) == {expected}
 
 
 def test_diagnostics_report_mismatched_days(monkeypatch, client):
@@ -440,8 +432,8 @@ def test_first_check_in_progress_is_not_reported_as_degraded(monkeypatch, client
     assert "no pseudo rows" in status["message"]
     f = _filters(*RANGES[0], {"include_pseudo": True})
     used = _spy(monkeypatch)
-    queries.get_summary(f)
-    assert used == [False]
+    queries.get_breakdown(f, "source")
+    assert used and not any(used)
 
 
 def test_diagnostics_report_a_missing_reconciliation(monkeypatch, client):

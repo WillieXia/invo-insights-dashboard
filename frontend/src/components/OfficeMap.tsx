@@ -4,7 +4,7 @@ import { feature, mesh } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import { formatRoas, formatUsd, spendMetrics } from "../spend";
 import type { Validity } from "../spend";
-import type { OfficeMetrics } from "../types";
+import type { BreakdownRow } from "../types";
 import { LoadingIndicator, busyClass } from "./Loading";
 
 const WIDTH = 975;
@@ -27,15 +27,15 @@ const PLACES: Record<string, { city: string; coords: [number, number] }> = {
 };
 
 interface Pin {
-  office: OfficeMetrics;
+  office: BreakdownRow;
   city: string;
   x: number;
   y: number;
 }
 
-function pinsFor(offices: OfficeMetrics[]): Pin[] {
+function pinsFor(offices: BreakdownRow[]): Pin[] {
   return offices.flatMap((office) => {
-    const place = PLACES[office.location_id];
+    const place = PLACES[office.key];
     const point = place ? projection(place.coords) : null;
     return place && point ? [{ office, city: place.city, x: point[0], y: point[1] }] : [];
   });
@@ -71,11 +71,11 @@ function useShapes(): { shapes: Shapes | null; failed: boolean } {
   return state;
 }
 
-function paidMetrics(o: OfficeMetrics, valid: Validity) {
+function paidMetrics(o: BreakdownRow, valid: Validity) {
   return spendMetrics({ spend: o.spend, calls: o.calls, booked: o.paid_booked, revenue: o.paid_revenue }, valid);
 }
 
-function Details({ office: o, pin, valid }: { office: OfficeMetrics; pin: Pin | null; valid: Validity }) {
+function Details({ office: o, pin, valid }: { office: BreakdownRow; pin: Pin | null; valid: Validity }) {
   const m = paidMetrics(o, valid);
   const x = pin ? pin.x / WIDTH : 0.5;
   const y = pin ? Math.min(Math.max(pin.y / HEIGHT, 0.3), 0.7) : 0.5;
@@ -85,9 +85,9 @@ function Details({ office: o, pin, valid }: { office: OfficeMetrics; pin: Pin | 
     ["Answer rate", percent(o.answered, o.calls)],
     ["Booked", number.format(o.booked)],
     ["Booking rate", percent(o.booked, o.answered)],
-    ["Qualified leads", number.format(o.qualified_leads)],
+    ["Qualified leads", number.format(o.qualified_lead)],
     ["Missed", number.format(o.missed)],
-    ["Agents", number.format(o.agents)],
+    ["Agents", number.format(o.agents ?? 0)],
     ["Rev / agent", o.agents ? formatUsd(o.revenue / o.agents) : "n/a"],
   ];
   return (
@@ -98,7 +98,7 @@ function Details({ office: o, pin, valid }: { office: OfficeMetrics; pin: Pin | 
       style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
     >
       <div className="office-tip-head">
-        <strong>{o.name}</strong>
+        <strong>{o.label}</strong>
         <span>
           {pin ? `${pin.city} · ` : ""}
           {o.timezone}
@@ -134,12 +134,12 @@ function Details({ office: o, pin, valid }: { office: OfficeMetrics; pin: Pin | 
   );
 }
 
-export function OfficeMap({ data, valid, busy }: { data: OfficeMetrics[] | null; valid: Validity; busy: boolean }) {
+export function OfficeMap({ data, valid, busy }: { data: BreakdownRow[] | null; valid: Validity; busy: boolean }) {
   const { shapes, failed } = useShapes();
   const [active, setActive] = useState<string | null>(null);
   const pins = useMemo(() => pinsFor(data ?? []), [data]);
-  const unmapped = (data ?? []).filter((o) => !pins.some((p) => p.office.location_id === o.location_id));
-  const currentPin = pins.find((p) => p.office.location_id === active) ?? null;
+  const unmapped = (data ?? []).filter((o) => !pins.some((p) => p.office.key === o.key));
+  const currentPin = pins.find((p) => p.office.key === active) ?? null;
   const current = currentPin?.office ?? null;
 
   return (
@@ -164,19 +164,19 @@ export function OfficeMap({ data, valid, busy }: { data: OfficeMetrics[] | null;
               <path d={shapes.states} className="map-states" />
               {pins.map((p) => (
                 <g
-                  key={p.office.location_id}
+                  key={p.office.key}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${p.office.name}, ${p.city}`}
-                  aria-describedby={p.office.location_id === active ? "office-details" : undefined}
-                  className={`map-pin${p.office.location_id === active ? " is-active" : ""}`}
-                  onPointerEnter={() => setActive(p.office.location_id)}
-                  onFocus={() => setActive(p.office.location_id)}
+                  aria-label={`${p.office.label}, ${p.city}`}
+                  aria-describedby={p.office.key === active ? "office-details" : undefined}
+                  className={`map-pin${p.office.key === active ? " is-active" : ""}`}
+                  onPointerEnter={() => setActive(p.office.key)}
+                  onFocus={() => setActive(p.office.key)}
                   onBlur={() => setActive(null)}
                 >
                   <circle cx={p.x} cy={p.y} r={PIN_R} />
                   <text x={p.x} y={p.y - PIN_R - 6} textAnchor="middle">
-                    {p.office.name.replace(/ Office$/, "")}
+                    {p.office.label.replace(/ Office$/, "")}
                   </text>
                 </g>
               ))}
@@ -184,7 +184,7 @@ export function OfficeMap({ data, valid, busy }: { data: OfficeMetrics[] | null;
             {current && <Details office={current} pin={currentPin} valid={valid} />}
           </div>
           {failed && <p className="card-foot">The map outline could not load.</p>}
-          {unmapped.length > 0 && <p className="card-foot">Not on the map: {unmapped.map((o) => o.name).join(", ")}</p>}
+          {unmapped.length > 0 && <p className="card-foot">Not on the map: {unmapped.map((o) => o.label).join(", ")}</p>}
         </div>
       )}
     </section>

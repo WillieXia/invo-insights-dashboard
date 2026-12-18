@@ -1,5 +1,5 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import type { SourceOutcomes } from "../types";
+import type { BreakdownRow } from "../types";
 import type { SourceMetric } from "./SourceTrend";
 import { OTHER_KEY, OTHER_NAME, SOURCE_PALETTE, TOP_SOURCES } from "./sourceColors";
 
@@ -15,33 +15,30 @@ interface Slice {
   detail: string | null;
 }
 
-export function rankedSourceIds(rows: SourceOutcomes[] | null, metric: SourceMetric): string[] {
+export function rankedSourceIds(rows: BreakdownRow[] | null, metric: SourceMetric): string[] {
   return (rows ?? [])
     .filter((r) => metricValue(r, metric) > 0)
     .sort((a, b) => metricValue(b, metric) - metricValue(a, metric))
-    .map((r) => r.source_id);
+    .map((r) => r.key);
 }
 
-function metricValue(r: SourceOutcomes, metric: SourceMetric): number {
-  if (metric === "calls") return r.total;
-  if (metric === "answered") return r.answered;
-  if (metric === "booked") return r.booked;
-  return r.qualified_lead;
+function metricValue(r: BreakdownRow, metric: SourceMetric): number {
+  return r[metric];
 }
 
-function detailOf(r: SourceOutcomes, metric: SourceMetric): string | null {
-  if (metric === "answered" && r.total) return `${pct(r.answered / r.total)} of its calls`;
+function detailOf(r: BreakdownRow, metric: SourceMetric): string | null {
+  if (metric === "answered" && r.calls) return `${pct(r.answered / r.calls)} of its calls`;
   if (metric === "booked" && r.answered) return `${pct(r.booked / r.answered)} of its answered calls`;
-  if (metric === "qualified_leads" && r.answered) return `${pct(r.qualified_lead / r.answered)} of its answered calls`;
+  if (metric === "qualified_lead" && r.answered) return `${pct(r.qualified_lead / r.answered)} of its answered calls`;
   return null;
 }
 
-export function SourceBreakdown({ metric, rows, title }: { metric: SourceMetric; rows: SourceOutcomes[] | null; title: string }) {
+export function SourceBreakdown({ metric, rows, title }: { metric: SourceMetric; rows: BreakdownRow[] | null; title: string }) {
   const ranked = (rows ?? []).filter((r) => metricValue(r, metric) > 0).sort((a, b) => metricValue(b, metric) - metricValue(a, metric));
   const total = ranked.reduce((sum, r) => sum + metricValue(r, metric), 0);
   const slices: Slice[] = ranked.slice(0, TOP_SOURCES).map((r, i) => ({
-    key: r.source_id,
-    name: r.source,
+    key: r.key,
+    name: r.label,
     value: metricValue(r, metric),
     share: metricValue(r, metric) / total,
     color: SOURCE_PALETTE[i],

@@ -14,14 +14,14 @@ import {
 import { formatBucket } from "../format";
 import { movingAverage, zoomSlice } from "../series";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
-import type { Granularity, SourceOutcomes, VolumePoint } from "../types";
+import type { Granularity, BreakdownRow, SeriesPoint } from "../types";
 import { LoadingIndicator, busyClass } from "./Loading";
 import { OutcomesBySourceChart } from "./OutcomesBySource";
 
 interface Props {
-  data: VolumePoint[] | null;
+  data: SeriesPoint[] | null;
   granularity: Granularity;
-  sources: SourceOutcomes[] | null;
+  sources: BreakdownRow[] | null;
   busy: boolean;
   sourcesBusy: boolean;
 }
@@ -185,7 +185,7 @@ export function CallTrend({ data, granularity, sources, busy, sourcesBusy }: Pro
               labelFormatter={(v) => formatBucket(String(v), granularity, true)}
               itemSorter={(item) => ORDER.indexOf(item.dataKey as SeriesKey)}
               formatter={(value, name, item) => {
-                const point = item?.payload as VolumePoint | undefined;
+                const point = item?.payload as SeriesPoint | undefined;
                 const v = Number(value);
                 if (smooth && name !== NAMES.calls) return [`${v.toFixed(1)} per ${granularity}`, name];
                 if (name === NAMES.calls || !point?.calls) return [count.format(v), name];

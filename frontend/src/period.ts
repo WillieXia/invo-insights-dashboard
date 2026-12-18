@@ -1,5 +1,5 @@
 import type { SpendKey, SpendMetrics } from "./spend";
-import type { KpiSummary, SourceOutcomes } from "./types";
+import type { KpiSummary, BreakdownRow } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -87,7 +87,7 @@ export function summaryDeltas(current: KpiSummary, prior: KpiSummary | null): Re
 }
 
 export type PriorResult =
-  | { status: "ok"; summary: KpiSummary; rows: SourceOutcomes[] }
+  | { status: "ok"; summary: KpiSummary; rows: BreakdownRow[] }
   | { status: "none" }
   | { status: "error" };
 

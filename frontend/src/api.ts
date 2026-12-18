@@ -1,16 +1,4 @@
-import type {
-  DataQuality,
-  Insights,
-  SourceHistoryPoint,
-  HistoryPoint,
-  FilterOptions,
-  Filters,
-  Granularity,
-  OfficeMetrics,
-  SourceOutcomes,
-  Summary,
-  VolumePoint,
-} from "./types";
+import type { BreakdownRow, Filters, FilterOptions, Granularity, Insights, SeriesPoint } from "./types";
 import { isDiagnostics } from "./diagnostics";
 import type { Diagnostics } from "./api-schema";
 import { requestLog } from "./requestLog";
@@ -70,17 +58,9 @@ export const api = {
   diagnostics: getDiagnostics,
   filterOptions: (includePseudo: boolean, signal?: AbortSignal) =>
     getJson<FilterOptions>(includePseudo ? "/api/filters?include_pseudo=true" : "/api/filters", signal),
-  summary: (f: Filters, signal?: AbortSignal) =>
-    getJson<Summary>(`/api/summary?${toParams(f)}`, signal),
-  outcomesBySource: (f: Filters, signal?: AbortSignal) =>
-    getJson<SourceOutcomes[]>(`/api/outcomes-by-source?${toParams(f)}`, signal),
-  history: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
-    getJson<HistoryPoint[]>(`/api/history?${toParams(f, { granularity })}`, signal),
-  sourceHistory: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
-    getJson<SourceHistoryPoint[]>(`/api/source-history?${toParams(f, { granularity })}`, signal),
+  breakdown: (f: Filters, by: "source" | "office", signal?: AbortSignal) =>
+    getJson<BreakdownRow[]>(`/api/breakdown?${toParams(f, { by })}`, signal),
+  series: (f: Filters, granularity: Granularity, by: "none" | "source", signal?: AbortSignal) =>
+    getJson<SeriesPoint[]>(`/api/series?${toParams(f, { granularity, by })}`, signal),
   insights: (f: Filters, signal?: AbortSignal) => getJson<Insights>(`/api/insights?${toParams(f)}`, signal),
-  dataQuality: (signal?: AbortSignal) => getJson<DataQuality>("/api/data-quality", signal),
-  offices: (f: Filters, signal?: AbortSignal) => getJson<OfficeMetrics[]>(`/api/offices?${toParams(f)}`, signal),
-  volume: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>
-    getJson<VolumePoint[]>(`/api/volume?${toParams(f, { granularity })}`, signal),
 };

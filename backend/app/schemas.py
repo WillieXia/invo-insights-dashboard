@@ -70,19 +70,6 @@ class RollupStatus(BaseModel):
     reconcile_error: str | None
 
 
-class Diagnostics(BaseModel):
-    status: Literal["ok", "degraded", "down"]
-    checked_at: datetime
-    started_at: datetime
-    database: DatabaseCheck
-    rollup: RollupStatus
-    pool: PoolState
-    pool_history: list[PoolMinute]
-    pool_endpoints: list[EndpointUse]
-    counters: DiagnosticCounters
-    events: list[DiagnosticEvent]
-
-
 class SourceOption(BaseModel):
     id: str
     name: str
@@ -106,24 +93,12 @@ class FilterOptions(BaseModel):
     has_pseudo: bool
 
 
-class Summary(BaseModel):
+class BreakdownRow(BaseModel):
+    key: str
+    label: str
+    channel: str | None
+    timezone: str | None
     calls: int
-    answered: int
-    answer_rate: float
-    booked: int
-    qualified_leads: int
-    booking_rate: float
-    revenue: float
-    revenue_per_call: float
-    start: datetime
-    end: datetime
-
-
-class SourceOutcomes(BaseModel):
-    source_id: str
-    source: str
-    channel: str
-    total: int
     answered: int
     booked: int
     qualified_lead: int
@@ -131,28 +106,17 @@ class SourceOutcomes(BaseModel):
     missed: int
     voicemail: int
     unknown: int
-    revenue: float
-    spend: float
-
-
-class OfficeMetrics(BaseModel):
-    location_id: str
-    name: str
-    timezone: str
-    calls: int
-    answered: int
-    booked: int
-    qualified_leads: int
-    missed: int
     revenue: float
     paid_booked: int
     paid_revenue: float
     spend: float
-    agents: int
+    agents: int | None
 
 
-class VolumePoint(BaseModel):
+class SeriesPoint(BaseModel):
     bucket: datetime
+    key: str | None
+    label: str | None
     calls: int
     answered: int
     booked: int
@@ -161,44 +125,11 @@ class VolumePoint(BaseModel):
     missed: int
     voicemail: int
     unknown: int
-
-
-class HistoryPoint(BaseModel):
-    bucket: datetime
-    calls: int
-    answered: int
-    booked: int
-    qualified_leads: int
     revenue: float
     paid_calls: int
     paid_booked: int
     paid_revenue: float
     spend: float
-
-
-class SourceHistoryPoint(BaseModel):
-    bucket: datetime
-    source_id: str
-    source: str
-    calls: int
-    answered: int
-    booked: int
-    qualified_leads: int
-
-
-class CallRow(BaseModel):
-    call_id: str
-    started_at: datetime
-    duration_seconds: int
-    source_id: str
-    source: str
-    channel: str
-    office: str
-    outcome: Outcome
-    answered: bool
-    revenue: float | None
-    agent_id: str | None
-    is_pseudo: bool
 
 
 class DurationSpread(BaseModel):
@@ -313,3 +244,17 @@ class DataQuality(BaseModel):
     checks: list[QualityCheck]
     by_source: list[SourceQualityRate]
     flags: list[QualityFlag]
+
+
+class Diagnostics(BaseModel):
+    status: Literal["ok", "degraded", "down"]
+    checked_at: datetime
+    started_at: datetime
+    database: DatabaseCheck
+    rollup: RollupStatus
+    pool: PoolState
+    pool_history: list[PoolMinute]
+    pool_endpoints: list[EndpointUse]
+    counters: DiagnosticCounters
+    events: list[DiagnosticEvent]
+    data_quality: DataQuality | None

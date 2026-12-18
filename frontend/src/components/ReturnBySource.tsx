@@ -1,11 +1,11 @@
 import { SPEND_HINTS, formatRoas, formatUsd, spendMetrics } from "../spend";
 import type { Validity } from "../spend";
-import type { SourceOutcomes } from "../types";
+import type { BreakdownRow } from "../types";
 import { InfoHint } from "./InfoHint";
 import { LoadingIndicator, busyClass } from "./Loading";
 
 interface Props {
-  data: SourceOutcomes[] | null;
+  data: BreakdownRow[] | null;
   valid: Validity;
   busy: boolean;
 }
@@ -15,7 +15,7 @@ export function ReturnBySource({ data, valid, busy }: Props) {
     .map((r) => ({
       row: r,
       paid: r.spend > 0,
-      m: spendMetrics({ spend: r.spend, calls: r.total, booked: r.booked, revenue: r.revenue }, valid),
+      m: spendMetrics({ spend: r.spend, calls: r.calls, booked: r.booked, revenue: r.revenue }, valid),
     }))
     .sort(
       (a, b) =>
@@ -70,10 +70,10 @@ export function ReturnBySource({ data, valid, busy }: Props) {
             </thead>
             <tbody>
               {rows.map(({ row, paid, m }) => (
-                <tr key={row.source_id} className={paid ? "" : "is-unpaid"}>
+                <tr key={row.key} className={paid ? "" : "is-unpaid"}>
                   <th scope="row">
-                    <span className="return-source">{row.source}</span>
-                    <span className="return-channel">{row.channel.replace(/_/g, " ")}</span>
+                    <span className="return-source">{row.label}</span>
+                    <span className="return-channel">{(row.channel ?? "").replace(/_/g, " ")}</span>
                   </th>
                   <td className="num">{formatUsd(m.spend)}</td>
                   <td className="num">{formatUsd(m.revenue)}</td>

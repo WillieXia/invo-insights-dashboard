@@ -82,35 +82,27 @@ def test_pseudo_rows_follow_the_same_rules_as_real_rows(pseudo):
         assert set(one(cur).values()) == {0}
 
 
-def test_default_views_exclude_pseudo(client, pseudo):
-    assert client.get("/api/summary", params=pseudo["before_real"]).json()["calls"] == 0
-    assert client.get("/api/calls", params=pseudo["before_real"]).json() == []
-    rows = client.get("/api/calls", params={"limit": 200}).json()
-    assert rows and not any(r["is_pseudo"] for r in rows)
+def test_default_views_exclude_pseudo(client, pseudo, totals):
+    assert totals(pseudo["before_real"])["calls"] == 0
 
 
-def test_include_pseudo_adds_the_history(client, pseudo):
-    body = client.get("/api/summary", params={**pseudo["history"], "include_pseudo": True}).json()
+def test_include_pseudo_adds_the_history(client, pseudo, totals):
+    body = totals({**pseudo["history"], "include_pseudo": True})
     assert body["calls"] == pseudo["all_calls"]
-    only = client.get("/api/summary", params=pseudo["history"]).json()
+    only = totals(pseudo["history"])
     assert only["calls"] == pseudo["all_calls"] - pseudo["pseudo_calls"]
 
 
-def test_feed_marks_pseudo_calls(client, pseudo):
-    rows = client.get("/api/calls", params={**pseudo["before_real"], "include_pseudo": True, "limit": 50}).json()
-    assert rows and all(r["is_pseudo"] for r in rows)
-
-
-def test_charts_agree_with_the_toggle(client, pseudo):
+def test_charts_agree_with_the_toggle(client, pseudo, totals):
     params = {**pseudo["history"], "include_pseudo": True}
-    summary = client.get("/api/summary", params=params).json()
-    days = client.get("/api/volume", params={**params, "granularity": "day"}).json()
-    by_source = client.get("/api/outcomes-by-source", params=params).json()
+    summary = totals(params)
+    days = client.get("/api/series", params={**params, "granularity": "day"}).json()
+    by_source = client.get("/api/breakdown", params=params).json()
     assert sum(d["calls"] for d in days) == summary["calls"]
-    assert sum(r["total"] for r in by_source) == summary["calls"]
-    assert any(r["source_id"].startswith("pseudo_") for r in by_source)
-    default_sources = client.get("/api/outcomes-by-source", params=pseudo["history"]).json()
-    assert not any(r["source_id"].startswith("pseudo_") for r in default_sources)
+    assert sum(r["calls"] for r in by_source) == summary["calls"]
+    assert any(r["key"].startswith("pseudo_") for r in by_source)
+    default_sources = client.get("/api/breakdown", params=pseudo["history"]).json()
+    assert not any(r["key"].startswith("pseudo_") for r in default_sources)
 
 
 def test_filter_options_follow_the_toggle(client, pseudo):
@@ -126,10 +118,10 @@ def test_filter_options_follow_the_toggle(client, pseudo):
     assert any(s["id"] == pseudo["campaign_id"] for s in everything["sources"])
 
 
-def test_pseudo_source_filter_is_empty_without_the_toggle(client, pseudo):
+def test_pseudo_source_filter_is_empty_without_the_toggle(client, pseudo, totals):
     params = {**pseudo["before_real"], "source": pseudo["campaign_id"]}
-    assert client.get("/api/summary", params=params).json()["calls"] == 0
-    assert client.get("/api/summary", params={**params, "include_pseudo": True}).json()["calls"] > 0
+    assert totals(params)["calls"] == 0
+    assert totals({**params, "include_pseudo": True})["calls"] > 0
 
 
 def test_pseudo_callers_return_on_the_real_time_scale(pseudo):

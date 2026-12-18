@@ -4,10 +4,10 @@ import { spendDeltas } from "../src/period.ts";
 import { paidTotals, spendMetrics, validity } from "../src/spend.ts";
 
 const row = (overrides: Record<string, number | string>) => ({
-  source_id: "s",
-  source: "s",
+  key: "s",
+  label: "s",
   channel: "c",
-  total: 0,
+  calls: 0,
   answered: 0,
   revenue: 0,
   spend: 0,
@@ -22,9 +22,9 @@ const row = (overrides: Record<string, number | string>) => ({
 
 test("paid totals skip sources without spend", () => {
   const totals = paidTotals([
-    row({ total: 100, booked: 10, revenue: 5000, spend: 1000 }),
-    row({ total: 50, booked: 5, revenue: 3000, spend: 0 }),
-    row({ total: 20, booked: 2, revenue: 400, spend: 500 }),
+    row({ calls: 100, booked: 10, revenue: 5000, spend: 1000 }),
+    row({ calls: 50, booked: 5, revenue: 3000, spend: 0 }),
+    row({ calls: 20, booked: 2, revenue: 400, spend: 500 }),
   ] as never);
   assert.deepEqual(totals, { spend: 1500, calls: 120, booked: 12, revenue: 5400 });
   const m = spendMetrics(totals, validity([]));

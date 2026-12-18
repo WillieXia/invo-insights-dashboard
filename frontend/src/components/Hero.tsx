@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { delta } from "../period";
 import type { Delta } from "../period";
-import type { KpiSummary, SourceOutcomes } from "../types";
+import type { KpiSummary, BreakdownRow } from "../types";
 import { formatRoas } from "../spend";
 import { DeltaBadge } from "./DeltaBadge";
 import { InfoHint } from "./InfoHint";
@@ -26,8 +26,8 @@ interface Props {
   emptyText: string;
   rangeLabel: string;
   dates: string;
-  sources: SourceOutcomes[] | null;
-  priorSources: SourceOutcomes[] | null;
+  sources: BreakdownRow[] | null;
+  priorSources: BreakdownRow[] | null;
   roasValid: boolean;
   busy: boolean;
   children: ReactNode;
@@ -39,15 +39,15 @@ function TopSources({
   roasValid,
   busy,
 }: {
-  sources: SourceOutcomes[];
-  priorSources: SourceOutcomes[] | null;
+  sources: BreakdownRow[];
+  priorSources: BreakdownRow[] | null;
   roasValid: boolean;
   busy: boolean;
 }) {
   const total = sources.reduce((sum, s) => sum + s.revenue, 0);
   const top = sources.filter((s) => s.revenue > 0).sort((a, b) => b.revenue - a.revenue).slice(0, TOP);
   const max = top[0]?.revenue ?? 0;
-  const prior = new Map((priorSources ?? []).map((s) => [s.source_id, s.revenue]));
+  const prior = new Map((priorSources ?? []).map((s) => [s.key, s.revenue]));
 
   return (
     <section className={`hero-sources${busy ? " is-dim" : ""}`} aria-label="Top sources by booked revenue">
@@ -60,13 +60,13 @@ function TopSources({
       ) : (
         <ol>
           {top.map((s) => {
-            const before = prior.get(s.source_id);
+            const before = prior.get(s.key);
             const change = priorSources && before ? delta(s.revenue, before, "percent") : null;
             return (
-              <li key={s.source_id}>
+              <li key={s.key}>
                 <div className="hero-source-row">
-                  <span className="hero-source-name" title={s.source}>
-                    {s.source}
+                  <span className="hero-source-name" title={s.label}>
+                    {s.label}
                   </span>
                   <span className="hero-source-roas">{s.spend <= 0 ? "no spend" : roasValid ? `${formatRoas(s.revenue / s.spend)} ROAS` : "ROAS n/a"}</span>
                   <span className="hero-source-value">{compact.format(s.revenue)}</span>

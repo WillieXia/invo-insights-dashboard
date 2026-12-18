@@ -1,16 +1,16 @@
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { OUTCOMES, OUTCOME_COLORS, OUTCOME_LABELS } from "../types";
-import type { Outcome, SourceOutcomes } from "../types";
+import type { Outcome, BreakdownRow } from "../types";
 
 const number = new Intl.NumberFormat("en-US");
 
-function withShare(value: unknown, row: SourceOutcomes | undefined): string {
+function withShare(value: unknown, row: BreakdownRow | undefined): string {
   const count = Number(value);
-  if (!row || !row.total) return number.format(count);
-  return `${number.format(count)} (${((count / row.total) * 100).toFixed(1)}%)`;
+  if (!row || !row.calls) return number.format(count);
+  return `${number.format(count)} (${((count / row.calls) * 100).toFixed(1)}%)`;
 }
 
-export function OutcomesBySourceChart({ data }: { data: SourceOutcomes[] | null }) {
+export function OutcomesBySourceChart({ data }: { data: BreakdownRow[] | null }) {
   return (
     <>
       {data === null ? (
@@ -32,12 +32,12 @@ export function OutcomesBySourceChart({ data }: { data: SourceOutcomes[] | null 
             />
             <Tooltip
               formatter={(value, name, item) => [
-                withShare(value, item?.payload as SourceOutcomes | undefined),
+                withShare(value, item?.payload as BreakdownRow | undefined),
                 OUTCOME_LABELS[name as Outcome] ?? String(name),
               ]}
               labelFormatter={(label, payload) => {
-                const row = payload?.[0]?.payload as SourceOutcomes | undefined;
-                return row ? `${label} · ${number.format(row.total)} calls` : String(label);
+                const row = payload?.[0]?.payload as BreakdownRow | undefined;
+                return row ? `${label} · ${number.format(row.calls)} calls` : String(label);
               }}
               cursor={{ fill: "rgba(20,184,166,0.06)" }}
             />
