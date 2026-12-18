@@ -1,69 +1,83 @@
 ﻿# invo-insights-dashboard
 
-An inbound call dashboard for a marketing manager. It shows which marketing sources bring in the calls that matter, how those calls turn out, and what the ad spend returns. It runs locally on Postgres 18, FastAPI and React.
+An inbound call dashboard for a marketing manager. It shows which marketing sources bring in the calls that matter, how those calls turn out, and what the ad spend returns (ROAS).
+- **Tabs:** Dashboard, Insights and Diagnostics.
+- **Filters:** date, source, office and outcome. They are kept in the URL, so any view can be shared.
+- **Stack:** runs locally on Postgres 18, FastAPI and React.
 
-## What the website shows
-- **Dashboard tab:**
-  - Booked revenue and revenue per call, with the top sources by ROAS
-  - The call funnel (received → answered → booked or qualified), compared with the prior period
-  - Calls by outcome over time, hourly or daily
-  - Ad spend, cost per lead call, cost per booking and ROAS
-  - Return by source
-  - A US map of offices with each office's results
-- **Insights tab:**
-  - Answer rate by local hour and weekday
-  - Call length by outcome
-  - Source quality and open leads
-  - Agent comparison
-  - Missed-call and voicemail follow-up
-  - Caller journeys to a booking
-  - New vs returning callers
-  - Booking value
-- **Diagnostics tab:** API and database health, connection pool usage, rollup checks, load audit and recent errors.
-- **Filters:**
-  - Date range (presets or custom), source, office and outcome. They are kept in the URL, so any view can be shared.
-  - A switch adds two years of synthetic "pseudo" history for stress testing. It is on by default; `?pseudo=0` shows real calls only.
+**AI spend:** about $230 in Claude usage.
 
-Spend is estimated from campaign daily budgets, because the data has no billed spend. "Now" is the latest call in the data, not the wall clock.
-
-## Tech stack
 ![Tech stack](docs/tech-stack.svg)
 
-- **Database:** PostgreSQL 18.
-  - Raw CSVs land as text in `raw.*` and are cleaned into typed `calls`, `campaigns` and `locations`.
-  - A pipeline role loads data. The API connects as a read-only role that cannot see the raw tables.
-- **API:** FastAPI with a psycopg 3 connection pool.
-  - SQL is built from parameterized `psycopg.sql` parts.
-  - Responses are typed with Pydantic, and the frontend's TypeScript types are generated from them.
-- **Frontend:** React 19, TypeScript, Vite and Recharts, with d3-geo for the office map.
-- **CI (GitHub Actions):**
-  - Postgres load and API tests, Ruff, Pyright, Biome and frontend tests.
-  - CodeQL, gitleaks and dependency audits.
-  - A Claude risk review on each pull request. A High rating needs a person to add the `risk-accepted` label before merging.
+## In scope
+- **Volume:** 5,000–10,000 calls a day.
+- **Pseudo data:** two years of synthetic calls, 7.9M in total, so every view is tested at production scale. Real calls are kept separate (`is_pseudo`), and a switch in the UI hides the pseudo data.
+- **Hourly views:** ranges of up to 31 days; longer ranges are daily.
 
-## How it stays fast
-The full dataset is 7.9M calls, and every view answers in seconds:
+## Out of scope
+- **Multiple users:** the design assumes one user; scaling to many would mostly mean more caching.
+- **SSO and authentication.**
+- **Hosting:** it runs locally.
+
+## Data and business decisions
+- **ROAS as the headline:** revenue and return per source matter more to a marketing manager than raw call counts.
+- **Estimated spend:**
+  - The data has budgets but no billed spend, so spend is the campaign's daily budget × its active time in the range.
+  - Spend is split by actual call movement during the day.
+  - It is labelled as an estimate everywhere it appears.
+- **One chart per story:**
+  - I first generated many dialog boxes that opened expanded graphs on click. It became too much context switching.
+  - Instead, each section tells one story in a single chart, with the outcomes overlaid.
+- **Only 14 sources:** sorting and picking the top campaigns happens in the browser.
+
+## Database design decisions
+- **Raw, then clean:**
+  - CSVs land unchanged in `raw.*` tables.
+  - The load dedupes them, types them and flags bad rows into the production `calls`, `campaigns` and `locations`.
+  - It runs in one transaction, so a failed load leaves the old data in place.
 - **Daily rollups:**
-  - `calls_daily` and `agents_daily` hold one row per day and group, with counts per UTC hour, call-length bucket and booking-value bucket.
-  - Long ranges read these rows for whole days and only read raw calls for the partial first and last day. Their cost grows with the number of days, not the number of calls.
-- **Kept current by triggers:**
-  - Triggers on `calls` update the rollups and `calls_meta` (filter ranges and counts) in the same transaction as every write.
-  - Guard triggers block every other write to them.
-- **Checked against the source:**
-  - A background check compares the rollups with `calls` every 30 minutes.
-  - Any range that touches a mismatched day, or any range when there is no recent passing check, reads `calls` directly. That is slower, but always correct.
-- **Exact where possible, estimated where not:**
-  - Insights ranges over 30 days read the rollups. Totals, rates and charts stay exact.
-  - Percentiles and medians are interpolated within buckets (±2.5 s to ±15 s for call length, ±$12.50 for booking value) and marked "≈ estimated".
-- **Precomputed caller history:** each load rebuilds `call_journey`. It holds the follow-up and journey facts for every call, so Insights reads them in one pass instead of searching each caller's history per request.
-- **One query per view:** Insights computes every section in a single statement over one materialized filtered set.
-- **Caches and indexes:**
-  - The filter options are cached until the data's version changes.
-  - Insights responses are kept in API memory (the 200 most recent), keyed on the filters, the data version and the caller-history build. A repeat 6-month view takes about 0.06 s instead of 6 s, the next load or any data change invalidates every entry, and entries expire after 30 minutes regardless.
-  - Composite indexes on `(filter column, started_at)` cover the filtered reads.
-- **Resilience:**
-  - A busy connection pool is retried once, then returns a clear `503`.
-  - Insights requests stop after 20 seconds instead of tying up the pool.
+  - `calls_daily` and `agents_daily` hold one row per day and group, with counts per hour, call-length bucket and booking-value bucket.
+  - Long ranges read days instead of calls, which cuts the rows each query reads.
+  - Rolling up further to hourly gained almost nothing.
+- **Triggers keep the rollups in step:**
+  - Every write to `calls` updates the rollups in the same transaction.
+  - The trade-off is about 10% slower writes and 85% slower deletes. That's fine for a read-heavy dashboard with batch loads.
+- **`calls_meta`:** a one-row table of filter ranges and counts, updated in the same transaction as each load.
+
+## Database and data optimizations
+- **Reconciliation:**
+  - Every 30 minutes, a background check compares the rollups with `calls`. It catches drift from writes outside the triggers.
+  - Ranges touching a mismatched day read `calls` directly, and the result shows on the Diagnostics tab.
+- **Insights in one query:**
+  - Insights runs as one SQL statement over a materialized filtered set (a `MATERIALIZED` CTE), not a temp table.
+  - Temp tables can't be created on read-only replicas, for example on AWS, so this keeps the option to scale reads.
+- **Exact where possible:**
+  - Ranges up to 30 days are exact.
+  - Longer ranges read the rollups, with percentiles estimated within buckets and marked "≈ estimated".
+  - A 1-year view went from timing out to about 7 s.
+- **Precomputed caller history:** each load rebuilds `call_journey`, so follow-up and journey charts read one table in one pass.
+- **In progress ([#47](https://github.com/WillieXia/invo-insights-dashboard/pull/47)):** hourly loads that append the new rows and update every aggregate, instead of reloading everything.
+
+## Developer experience decisions
+- **Diagnostics tab:** shows API and database health, connection-pool usage per endpoint, rollup checks and the load audit.
+- **CI on every pull request:** loads Postgres twice to catch database conflicts, runs the API tests, linters and type checks, and checks the frontend build.
+- **Risk agent on every PR:**
+  - A Claude review rates each PR Low, Medium or High, and High blocks the merge until a person approves.
+  - A few PRs came back High; I sent the findings back to the coding agent until they reached Medium.
+  - I reviewed every Medium PR and tracked follow-ups (for example auth) in a backlog.
+
+## Data load decisions
+- **Simple response cache:**
+  - Insights responses are kept in API memory, keyed on the filters and the data version.
+  - A repeat 6-month view takes about 0.06 s instead of 6 s.
+  - Any load invalidates the cache, and entries expire after 30 minutes.
+
+## What I'd do differently with more time
+- **Precompute the presets:** compute the 30-day, 90-day, 6-month and 1-year views right after each load.
+- **Split Insights:** run its sections as several Postgres queries in parallel, instead of one large one.
+- **Tune Postgres on a real server:**
+  - raise `work_mem` from 4 MB to 32 MB for sorting;
+  - raise `shared_buffers` to about 2 GB.
 
 ## Start the stack
 Prerequisites: PostgreSQL 18 with `psql` on `PATH`, Python 3.12, Node 24, PowerShell.
@@ -74,7 +88,7 @@ Prerequisites: PostgreSQL 18 with `psql` on `PATH`, Python 3.12, Node 24, PowerS
    - Put the CSVs in `data/` (git-ignored).
 2. **Load:**
    - Run `scripts/load.ps1`. It applies the schema, loads the data, and builds the rollups and caller history.
-   - Add `-Pseudo` to include synthetic history, or use `-PseudoOnly`.
+   - Add `-Pseudo` to include synthetic history.
 3. **Indexes and API login:**
    - As the admin, run `sql/03_indexes.sql` and `sql/04_dashboard_login.sql`, then set a password for `dashboard_role`.
    - Copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`.
@@ -87,12 +101,5 @@ Prerequisites: PostgreSQL 18 with `psql` on `PATH`, Python 3.12, Node 24, PowerS
 5. **Dashboard:** from `frontend/`, run `npm install` and then `npm run dev`. Open http://localhost:5173 (`/api` is proxied to port 8000).
 
 Tests:
-- Backend: `python -m pytest` in `backend/`, against a loaded database.
+- Backend: `python -m pytest` in `backend/`.
 - Frontend: `npm run build` and `npm test` in `frontend/`.
-
-## Repo layout
-- `sql/`: schema, triggers, loads, rollup and caller-history rebuilds, indexes, logins
-- `scripts/`: `load.ps1`, the pseudo data and fixture generators, and the CI checks in `ci/`
-- `backend/app/`: `queries.py` (overview), `insights.py`, `reconcile.py` (rollup checks), `diagnostics.py`
-- `frontend/src/`: the React app
-- `docs/`: `tech-stack.svg`, design concepts, and one diagram per pull request in `diagrams/`
