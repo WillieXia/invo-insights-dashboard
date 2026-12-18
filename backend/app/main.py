@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
@@ -12,7 +12,6 @@ from . import db, diagnostics, queries, reconcile
 from .db import close_pool, open_pool
 from .filters import HOURLY_MAX_WINDOW, Filters, get_filters
 from .schemas import (
-    CallRow,
     DataQuality,
     Diagnostics,
     FilterOptions,
@@ -22,7 +21,6 @@ from .schemas import (
     OfficeMetrics,
     SourceHistoryPoint,
     SourceOutcomes,
-    Summary,
     VolumePoint,
 )
 
@@ -146,11 +144,6 @@ def filter_options(include_pseudo: bool = False) -> dict:
     return queries.get_filter_options(include_pseudo)
 
 
-@app.get("/api/summary", response_model=Summary)
-def summary(f: Filters = Depends(get_filters)) -> dict:
-    return queries.get_summary(f)
-
-
 @app.get("/api/outcomes-by-source", response_model=list[SourceOutcomes])
 def outcomes_by_source(f: Filters = Depends(get_filters)) -> list[dict]:
     return queries.get_outcomes_by_source(f)
@@ -199,13 +192,3 @@ def volume(
     if granularity == "hour" and f.end - f.start > HOURLY_MAX_WINDOW:
         raise HTTPException(status_code=400, detail=f"hourly granularity is limited to {HOURLY_MAX_WINDOW.days} days")
     return queries.get_volume(f, granularity)
-
-
-@app.get("/api/calls", response_model=list[CallRow])
-def calls(
-    limit: int = Query(50, ge=1, le=200),
-    before: datetime | None = None,
-    before_id: str | None = Query(None, max_length=64),
-    f: Filters = Depends(get_filters),
-) -> list[dict]:
-    return queries.get_recent_calls(f, limit, before, before_id)

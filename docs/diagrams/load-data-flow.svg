@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1620 1073" width="1620" height="1073" font-family="Arial, Helvetica, sans-serif"><title>How a load fills the tables the dashboard reads</title><desc>CSV files are staged as text in raw tables, deduplicated and typed into calls, campaigns and locations; statement triggers on calls maintain calls_daily, agents_daily and calls_meta; the load rebuilds call_journey and load_audit; API endpoints read them, falling back to calls when rollups are not verified.</desc><defs><marker id="m555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker><marker id="m9aa0a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa0a6"/></marker><marker id="md97706" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d97706"/></marker><marker id="m0d9488" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker><marker id="m2563eb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker></defs><rect width="1620" height="1073" fill="#ffffff"/>
+<text x="30" y="40" font-size="22" fill="#1f2933" text-anchor="start" font-weight="bold">How a load fills the tables the dashboard reads</text>
+<text x="30" y="62" font-size="13" fill="#6b7280" text-anchor="start">scripts/load.ps1. Real load: sql/02_load.sql. Optional pseudo load (-Pseudo / -PseudoOnly): scripts/gen_pseudo.py, then sql/02_load_pseudo.sql.</text>
+<rect x="30" y="80" width="215" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="137.5" y="101" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">1 Create DB</text>
+<text x="137.5" y="119" font-size="11" fill="#4b5563" text-anchor="middle">if missing (admin login)</text>
+<path d="M245,105 L301,105" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<rect x="301" y="80" width="215" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="408.5" y="101" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">2 01_schema.sql</text>
+<text x="408.5" y="119" font-size="11" fill="#4b5563" text-anchor="middle">admin: tables, triggers, roles</text>
+<path d="M516,105 L572,105" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<rect x="572" y="80" width="215" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="679.5" y="101" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">3 Switch login</text>
+<text x="679.5" y="119" font-size="11" fill="#4b5563" text-anchor="middle">to pipeline_role</text>
+<path d="M787,105 L843,105" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<rect x="843" y="80" width="215" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="950.5" y="101" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">4 02_load.sql</text>
+<text x="950.5" y="119" font-size="11" fill="#4b5563" text-anchor="middle">real CSVs; skipped if -PseudoOnly</text>
+<path d="M1058,105 L1114,105" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<rect x="1114" y="80" width="215" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="1221.5" y="101" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">5 Pseudo (optional)</text>
+<text x="1221.5" y="119" font-size="11" fill="#4b5563" text-anchor="middle">gen_pseudo.py + 02_load_pseudo.sql</text>
+<path d="M1329,105 L1385,105" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<rect x="1385" y="80" width="215" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="1492.5" y="101" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">6 Print counts</text>
+<text x="1492.5" y="119" font-size="11" fill="#4b5563" text-anchor="middle">raw, calls, pseudo, dims</text>
+<text x="140" y="165" font-size="12" fill="#6b7280" text-anchor="middle" font-weight="bold">SOURCE FILES</text>
+<text x="405" y="165" font-size="12" fill="#6b7280" text-anchor="middle" font-weight="bold">STAGING (raw schema, all text)</text>
+<text x="685" y="165" font-size="12" fill="#6b7280" text-anchor="middle" font-weight="bold">CLEAN TABLES (public)</text>
+<text x="995" y="165" font-size="12" fill="#6b7280" text-anchor="middle" font-weight="bold">DERIVED TABLES</text>
+<text x="1445" y="165" font-size="12" fill="#6b7280" text-anchor="middle" font-weight="bold">API ENDPOINTS → DASHBOARD</text>
+<rect x="30" y="180" width="220" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="140.0" y="201" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">data/locations.csv</text>
+<text x="140.0" y="219" font-size="11" fill="#4b5563" text-anchor="middle">location_id, name, timezone</text>
+<rect x="30" y="245" width="220" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="140.0" y="266" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">data/campaigns.csv</text>
+<text x="140.0" y="284" font-size="11" fill="#4b5563" text-anchor="middle">campaign_id, name, channel, budget</text>
+<rect x="30" y="310" width="220" height="49" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="140.0" y="331" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">data/calls.csv</text>
+<text x="140.0" y="349" font-size="11" fill="#4b5563" text-anchor="middle">one row per call update (has dupes)</text>
+<rect x="30" y="430" width="220" height="64" rx="8" fill="#fdf2e3" stroke="#d97706" stroke-width="1.5"/>
+<text x="140.0" y="451" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">scripts/gen_pseudo.py</text>
+<text x="140.0" y="469" font-size="11" fill="#4b5563" text-anchor="middle">learns from data/*.csv</text>
+<text x="140.0" y="484" font-size="11" fill="#4b5563" text-anchor="middle">~10,000 calls/day by default</text>
+<rect x="30" y="530" width="220" height="64" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="140.0" y="551" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">pseudo/*.csv</text>
+<text x="140.0" y="569" font-size="11" fill="#4b5563" text-anchor="middle">git-ignored: locations,</text>
+<text x="140.0" y="584" font-size="11" fill="#4b5563" text-anchor="middle">campaigns, calls</text>
+<path d="M140,494 L140,530" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M60,359 L60,430" stroke="#9aa0a6" stroke-width="1.5" fill="none" marker-end="url(#m9aa0a6)" stroke-dasharray="5,4"/>
+<text x="66" y="400" font-size="10" fill="#6b7280" text-anchor="start">learns</text>
+<rect x="300" y="180" width="210" height="49" rx="8" fill="#fdeeee" stroke="#c2410c" stroke-width="1.5"/>
+<text x="405.0" y="201" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">raw.locations</text>
+<text x="405.0" y="219" font-size="11" fill="#4b5563" text-anchor="middle">TRUNCATE + \copy</text>
+<rect x="300" y="245" width="210" height="49" rx="8" fill="#fdeeee" stroke="#c2410c" stroke-width="1.5"/>
+<text x="405.0" y="266" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">raw.campaigns</text>
+<text x="405.0" y="284" font-size="11" fill="#4b5563" text-anchor="middle">TRUNCATE + \copy</text>
+<rect x="300" y="310" width="210" height="79" rx="8" fill="#fdeeee" stroke="#c2410c" stroke-width="1.5"/>
+<text x="405.0" y="331" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">raw.calls</text>
+<text x="405.0" y="349" font-size="11" fill="#4b5563" text-anchor="middle">every CSV row, as text</text>
+<text x="405.0" y="364" font-size="11" fill="#4b5563" text-anchor="middle">+ row_id, source_file,</text>
+<text x="405.0" y="379" font-size="11" fill="#4b5563" text-anchor="middle">loaded_at, is_pseudo</text>
+<path d="M250,204.5 L300,204.5" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M250,269.5 L300,269.5" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M250,334 L300,334" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<rect x="570" y="180" width="230" height="49" rx="8" fill="#e8eefc" stroke="#2563eb" stroke-width="1.5"/>
+<text x="685.0" y="201" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">locations</text>
+<text x="685.0" y="219" font-size="11" fill="#4b5563" text-anchor="middle">PK location_id, is_pseudo</text>
+<rect x="570" y="245" width="230" height="49" rx="8" fill="#e8eefc" stroke="#2563eb" stroke-width="1.5"/>
+<text x="685.0" y="266" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">campaigns</text>
+<text x="685.0" y="284" font-size="11" fill="#4b5563" text-anchor="middle">PK campaign_id, budget numeric</text>
+<rect x="570" y="310" width="230" height="124" rx="8" fill="#e8eefc" stroke="#2563eb" stroke-width="1.5"/>
+<text x="685.0" y="331" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">calls</text>
+<text x="685.0" y="349" font-size="11" fill="#4b5563" text-anchor="middle">DISTINCT ON call_id: newest</text>
+<text x="685.0" y="364" font-size="11" fill="#4b5563" text-anchor="middle">updated_at, then newest row_id</text>
+<text x="685.0" y="379" font-size="11" fill="#4b5563" text-anchor="middle">cast to timestamptz/int/bool/numeric</text>
+<text x="685.0" y="394" font-size="11" fill="#4b5563" text-anchor="middle">CHECK + FK constraints</text>
+<text x="685.0" y="409" font-size="11" fill="#4b5563" text-anchor="middle">dq_flag: missing_campaign,</text>
+<text x="685.0" y="424" font-size="11" fill="#4b5563" text-anchor="middle">answered_no_outcome; is_pseudo</text>
+<path d="M510,204.5 L570,204.5" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M510,269.5 L570,269.5" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M510,340 L570,340" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<text x="540" y="333" font-size="9" fill="#374151" text-anchor="middle">dedupe</text>
+<path d="M250,560 L280,560 L280,384 L300,384" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<text x="285" y="470" font-size="10" fill="#b45309" text-anchor="start">pseudo calls</text>
+<path d="M510,384 L570,384" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<path d="M250,575 L545,575 L545,222 L570,222" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<path d="M545,287 L570,287" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<text x="552" y="600" font-size="10" fill="#b45309" text-anchor="middle">pseudo locations + campaigns</text>
+<text x="552" y="613" font-size="10" fill="#b45309" text-anchor="middle">skip staging</text>
+<text x="995" y="192" font-size="11" fill="#0f766e" text-anchor="middle" font-weight="bold">Kept in sync by statement triggers on calls</text>
+<rect x="860" y="200" width="270" height="94" rx="8" fill="#e6f4f1" stroke="#0d9488" stroke-width="1.5"/>
+<text x="995.0" y="221" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">calls_daily</text>
+<text x="995.0" y="239" font-size="11" fill="#4b5563" text-anchor="middle">day x campaign x office x outcome</text>
+<text x="995.0" y="254" font-size="11" fill="#4b5563" text-anchor="middle">x answered x is_pseudo</text>
+<text x="995.0" y="269" font-size="11" fill="#4b5563" text-anchor="middle">calls, revenue, seconds</text>
+<text x="995.0" y="284" font-size="11" fill="#4b5563" text-anchor="middle">h00-h23, d00-d48, v00-v40 buckets</text>
+<rect x="860" y="304" width="270" height="64" rx="8" fill="#e6f4f1" stroke="#0d9488" stroke-width="1.5"/>
+<text x="995.0" y="325" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">agents_daily</text>
+<text x="995.0" y="343" font-size="11" fill="#4b5563" text-anchor="middle">same grain + agent_id</text>
+<text x="995.0" y="358" font-size="11" fill="#4b5563" text-anchor="middle">calls, revenue, seconds, d00-d48</text>
+<rect x="860" y="378" width="270" height="79" rx="8" fill="#e6f4f1" stroke="#0d9488" stroke-width="1.5"/>
+<text x="995.0" y="399" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">calls_meta</text>
+<text x="995.0" y="417" font-size="11" fill="#4b5563" text-anchor="middle">one row: version, first/last call,</text>
+<text x="995.0" y="432" font-size="11" fill="#4b5563" text-anchor="middle">real/pseudo + unattributed counts</text>
+<text x="995.0" y="447" font-size="11" fill="#4b5563" text-anchor="middle">(campaigns/locations bump version)</text>
+<text x="995" y="482" font-size="11" fill="#b45309" text-anchor="middle" font-weight="bold">Rebuilt by explicit load steps</text>
+<rect x="860" y="492" width="270" height="94" rx="8" fill="#fdf2e3" stroke="#d97706" stroke-width="1.5"/>
+<text x="995.0" y="513" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">call_journey</text>
+<text x="995.0" y="531" font-size="11" fill="#4b5563" text-anchor="middle">02_call_journey.sql, same transaction</text>
+<text x="995.0" y="546" font-size="11" fill="#4b5563" text-anchor="middle">per-call caller flags: returning,</text>
+<text x="995.0" y="561" font-size="11" fill="#4b5563" text-anchor="middle">callback 24h/7d, booked 7d, calls</text>
+<text x="995.0" y="576" font-size="11" fill="#4b5563" text-anchor="middle">and days to book; x include_pseudo</text>
+<rect x="860" y="596" width="270" height="64" rx="8" fill="#fdf2e3" stroke="#d97706" stroke-width="1.5"/>
+<text x="995.0" y="617" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">call_journey_state</text>
+<text x="995.0" y="635" font-size="11" fill="#4b5563" text-anchor="middle">built_at; a calls trigger empties</text>
+<text x="995.0" y="650" font-size="11" fill="#4b5563" text-anchor="middle">it until the next rebuild</text>
+<rect x="860" y="670" width="270" height="79" rx="8" fill="#fdf2e3" stroke="#d97706" stroke-width="1.5"/>
+<text x="995.0" y="691" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">load_audit</text>
+<text x="995.0" y="709" font-size="11" fill="#4b5563" text-anchor="middle">02_load_audit.sql, real calls only,</text>
+<text x="995.0" y="724" font-size="11" fill="#4b5563" text-anchor="middle">own transaction, failure non-fatal</text>
+<text x="995.0" y="739" font-size="11" fill="#4b5563" text-anchor="middle">9 checks: dupes, missing campaign, ...</text>
+<path d="M800,350 L830,350 L830,247.0 L860,247.0" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M830,336.0 L860,336.0" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M830,350 L830,417.5 L860,417.5" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M800,420 L845,420 L845,539.0 L860,539.0" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M995,586 L995,596" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)"/>
+<path d="M800,440 L815,440 L815,709.5 L860,709.5" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)" stroke-dasharray="5,4"/>
+<rect x="1300" y="180" width="290" height="70" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="1445.0" y="201" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">/api/outcomes-by-source</text>
+<text x="1445.0" y="219" font-size="11" fill="#4b5563" text-anchor="middle">KPIs (current + prior window), funnel, sources</text>
+<text x="1445.0" y="234" font-size="11" fill="#4b5563" text-anchor="middle">calls_daily for whole days, else calls</text>
+<rect x="1300" y="266" width="290" height="70" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="1445.0" y="287" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">/api/offices</text>
+<text x="1445.0" y="305" font-size="11" fill="#4b5563" text-anchor="middle">calls_daily + agents_daily, else calls</text>
+<rect x="1300" y="352" width="290" height="70" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="1445.0" y="373" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">/api/volume, /history, /source-history</text>
+<text x="1445.0" y="391" font-size="11" fill="#4b5563" text-anchor="middle">day grain: calls_daily, else calls</text>
+<text x="1445.0" y="406" font-size="11" fill="#4b5563" text-anchor="middle">hour grain (≤31 days): always calls</text>
+<rect x="1300" y="438" width="290" height="70" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="1445.0" y="459" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">/api/insights</text>
+<text x="1445.0" y="477" font-size="11" fill="#4b5563" text-anchor="middle">≤30 days: calls; &gt;30 days: calls_daily</text>
+<text x="1445.0" y="492" font-size="11" fill="#4b5563" text-anchor="middle">+ agents_daily; caller history: call_journey</text>
+<rect x="1300" y="524" width="290" height="70" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="1445.0" y="545" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">/api/filters</text>
+<text x="1445.0" y="563" font-size="11" fill="#4b5563" text-anchor="middle">campaigns, locations, calls_meta</text>
+<text x="1445.0" y="578" font-size="11" fill="#4b5563" text-anchor="middle">(calls if calls_meta unverified)</text>
+<rect x="1300" y="610" width="290" height="70" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="1445.0" y="631" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">/api/data-quality</text>
+<text x="1445.0" y="649" font-size="11" fill="#4b5563" text-anchor="middle">load_audit + live counts from calls</text>
+<rect x="1300" y="696" width="290" height="70" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="1445.0" y="717" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">/api/diagnostics</text>
+<text x="1445.0" y="735" font-size="11" fill="#4b5563" text-anchor="middle">rollup checks vs calls (background loop)</text>
+<text x="1445.0" y="750" font-size="11" fill="#4b5563" text-anchor="middle">call_journey_state</text>
+<path d="M1130,709.5 L1152,709.5" stroke="#d97706" stroke-width="1.5" fill="none"/>
+<path d="M1152,624.0 L1152,709.5" stroke="#d97706" stroke-width="1.5" fill="none"/>
+<path d="M1130,539.0 L1174,539.0" stroke="#d97706" stroke-width="1.5" fill="none"/>
+<path d="M1174,452.0 L1174,539.0" stroke="#d97706" stroke-width="1.5" fill="none"/>
+<path d="M1130,417.5 L1196,417.5" stroke="#0d9488" stroke-width="1.5" fill="none"/>
+<path d="M1196,417.5 L1196,538.0" stroke="#0d9488" stroke-width="1.5" fill="none"/>
+<path d="M1130,336.0 L1218,336.0" stroke="#0d9488" stroke-width="1.5" fill="none"/>
+<path d="M1218,280.0 L1218,466.0" stroke="#0d9488" stroke-width="1.5" fill="none"/>
+<path d="M1130,247.0 L1240,247.0" stroke="#0d9488" stroke-width="1.5" fill="none"/>
+<path d="M1240,194.0 L1240,480.0" stroke="#0d9488" stroke-width="1.5" fill="none"/>
+<path d="M685.0,434 L685.0,802 L1266,802 L1266,236.0" stroke="#2563eb" stroke-width="2" fill="none"/>
+<text x="1000" y="816" font-size="11" fill="#2563eb" text-anchor="middle" font-weight="bold">calls table read directly by API endpoints</text>
+<path d="M1152,624.0 L1300,624.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1152,624.0 L1300,624.0" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<path d="M1174,452.0 L1300,452.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1174,452.0 L1300,452.0" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<path d="M1196,538.0 L1300,538.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1196,538.0 L1300,538.0" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<path d="M1218,280.0 L1300,280.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1218,280.0 L1300,280.0" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<path d="M1218,466.0 L1300,466.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1218,466.0 L1300,466.0" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<path d="M1240,194.0 L1300,194.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1240,194.0 L1300,194.0" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<path d="M1240,301.0 L1300,301.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1240,301.0 L1300,301.0" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<path d="M1240,366.0 L1300,366.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1240,366.0 L1300,366.0" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<path d="M1240,480.0 L1300,480.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1240,480.0 L1300,480.0" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<path d="M1266,236.0 L1300,236.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1266,236.0 L1300,236.0" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)"/>
+<path d="M1266,322.0 L1300,322.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1266,322.0 L1300,322.0" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)"/>
+<path d="M1266,408.0 L1300,408.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1266,408.0 L1300,408.0" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)"/>
+<path d="M1266,494.0 L1300,494.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1266,494.0 L1300,494.0" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)"/>
+<path d="M1266,580.0 L1300,580.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1266,580.0 L1300,580.0" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)" stroke-dasharray="5,4"/>
+<path d="M1266,666.0 L1300,666.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1266,666.0 L1300,666.0" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)"/>
+<path d="M1266,731.0 L1300,731.0" stroke="#ffffff" stroke-width="7" fill="none"/>
+<path d="M1266,731.0 L1300,731.0" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)" stroke-dasharray="5,4"/>
+<circle cx="1152" cy="624.0" r="2.5" fill="#d97706"/>
+<circle cx="1174" cy="452.0" r="2.5" fill="#d97706"/>
+<circle cx="1196" cy="538.0" r="2.5" fill="#0d9488"/>
+<circle cx="1218" cy="280.0" r="2.5" fill="#0d9488"/>
+<circle cx="1218" cy="466.0" r="2.5" fill="#0d9488"/>
+<circle cx="1240" cy="194.0" r="2.5" fill="#0d9488"/>
+<circle cx="1240" cy="301.0" r="2.5" fill="#0d9488"/>
+<circle cx="1240" cy="366.0" r="2.5" fill="#0d9488"/>
+<circle cx="1240" cy="480.0" r="2.5" fill="#0d9488"/>
+<circle cx="1266" cy="236.0" r="2.5" fill="#2563eb"/>
+<circle cx="1266" cy="322.0" r="2.5" fill="#2563eb"/>
+<circle cx="1266" cy="408.0" r="2.5" fill="#2563eb"/>
+<circle cx="1266" cy="494.0" r="2.5" fill="#2563eb"/>
+<circle cx="1266" cy="580.0" r="2.5" fill="#2563eb"/>
+<circle cx="1266" cy="666.0" r="2.5" fill="#2563eb"/>
+<circle cx="1266" cy="731.0" r="2.5" fill="#2563eb"/>
+<text x="1445.0" y="784" font-size="10" fill="#6b7280" text-anchor="middle">Campaign and location names are joined in by most endpoints.</text>
+<rect x="1300" y="796" width="290" height="52" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5,4"/>
+<text x="1445.0" y="816" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">Not called by the dashboard</text>
+<text x="1445.0" y="836" font-size="11" fill="#4b5563" text-anchor="middle">/api/health: liveness probe for monitors</text>
+<rect x="30" y="873" width="520" height="109" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="290.0" y="894" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">Rollup trust check (backend/app/reconcile.py)</text>
+<text x="290.0" y="912" font-size="11" fill="#4b5563" text-anchor="middle">A background loop in the API compares calls_daily, agents_daily</text>
+<text x="290.0" y="927" font-size="11" fill="#4b5563" text-anchor="middle">and calls_meta with calls. A range reads rollups only when it is</text>
+<text x="290.0" y="942" font-size="11" fill="#4b5563" text-anchor="middle">verified clean and the live rollup check passes; otherwise the</text>
+<text x="290.0" y="957" font-size="11" fill="#4b5563" text-anchor="middle">endpoint scans calls. Insights also stays on calls when an</text>
+<text x="290.0" y="972" font-size="11" fill="#4b5563" text-anchor="middle">office's UTC offset is not a whole hour.</text>
+<rect x="580" y="873" width="520" height="109" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="840.0" y="894" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">Side effects worth knowing</text>
+<text x="840.0" y="912" font-size="11" fill="#4b5563" text-anchor="middle">A real reload TRUNCATEs calls, so triggers empty all rollups and</text>
+<text x="840.0" y="927" font-size="11" fill="#4b5563" text-anchor="middle">calls_meta, pseudo rows included; reload with -Pseudo to get them back.</text>
+<text x="840.0" y="942" font-size="11" fill="#4b5563" text-anchor="middle">02_rollup.sql is a manual admin rebuild (once per is_pseudo value).</text>
+<text x="840.0" y="957" font-size="11" fill="#4b5563" text-anchor="middle">pipeline_role cannot write calls_daily, agents_daily or calls_meta;</text>
+<text x="840.0" y="972" font-size="11" fill="#4b5563" text-anchor="middle">guard triggers block direct writes.</text>
+<rect x="1130" y="873" width="460" height="109" rx="8" fill="#eef0f2" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="1360.0" y="894" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">Transactions</text>
+<text x="1360.0" y="912" font-size="11" fill="#4b5563" text-anchor="middle">02_load.sql: staging, clean tables, rollups</text>
+<text x="1360.0" y="927" font-size="11" fill="#4b5563" text-anchor="middle">(via triggers) and call_journey commit together.</text>
+<text x="1360.0" y="942" font-size="11" fill="#4b5563" text-anchor="middle">02_load_audit.sql runs after with ON_ERROR_STOP off.</text>
+<text x="1360.0" y="957" font-size="11" fill="#4b5563" text-anchor="middle">02_load_pseudo.sql: one transaction that deletes</text>
+<text x="1360.0" y="972" font-size="11" fill="#4b5563" text-anchor="middle">is_pseudo rows, then reloads them.</text>
+<rect x="30" y="1003" width="22" height="14" rx="3" fill="#eef0f2" stroke="#9aa0a6"/>
+<text x="60" y="1015" font-size="11" fill="#374151" text-anchor="start">source / note</text>
+<rect x="210" y="1003" width="22" height="14" rx="3" fill="#fdeeee" stroke="#c2410c"/>
+<text x="240" y="1015" font-size="11" fill="#374151" text-anchor="start">staging</text>
+<rect x="390" y="1003" width="22" height="14" rx="3" fill="#e8eefc" stroke="#2563eb"/>
+<text x="420" y="1015" font-size="11" fill="#374151" text-anchor="start">clean</text>
+<rect x="570" y="1003" width="22" height="14" rx="3" fill="#e6f4f1" stroke="#0d9488"/>
+<text x="600" y="1015" font-size="11" fill="#374151" text-anchor="start">trigger-maintained</text>
+<rect x="750" y="1003" width="22" height="14" rx="3" fill="#fdf2e3" stroke="#d97706"/>
+<text x="780" y="1015" font-size="11" fill="#374151" text-anchor="start">rebuilt by a load step</text>
+<rect x="930" y="1003" width="22" height="14" rx="3" fill="#f3e8ff" stroke="#7c3aed"/>
+<text x="960" y="1015" font-size="11" fill="#374151" text-anchor="start">API read</text>
+<path d="M1110,1010 L1150,1010" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<text x="1158" y="1014" font-size="11" fill="#374151" text-anchor="start">pseudo path</text>
+<path d="M1360,1010 L1400,1010" stroke="#555" stroke-width="1.5" fill="none" marker-end="url(#m555)" stroke-dasharray="5,4"/>
+<text x="1408" y="1014" font-size="11" fill="#374151" text-anchor="start">separate step</text>
+<path d="M1110,1030 L1150,1030" stroke="#0d9488" stroke-width="1.5" fill="none" marker-end="url(#m0d9488)"/>
+<text x="1158" y="1034" font-size="11" fill="#374151" text-anchor="start">reads trigger-maintained table</text>
+<path d="M1360,1030 L1400,1030" stroke="#d97706" stroke-width="1.5" fill="none" marker-end="url(#md97706)"/>
+<text x="1408" y="1034" font-size="11" fill="#374151" text-anchor="start">reads load-built table</text>
+<path d="M1110,1050 L1150,1050" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)"/>
+<text x="1158" y="1054" font-size="11" fill="#374151" text-anchor="start">reads calls table</text>
+<path d="M1360,1050 L1400,1050" stroke="#2563eb" stroke-width="1.5" fill="none" marker-end="url(#m2563eb)" stroke-dasharray="5,4"/>
+<text x="1408" y="1054" font-size="11" fill="#374151" text-anchor="start">calls only as fallback</text>
+</svg>

@@ -7,21 +7,6 @@ export interface AgentStat {
   median_duration: number;
 }
 
-export interface CallRow {
-  call_id: string;
-  started_at: string;
-  duration_seconds: number;
-  source_id: string;
-  source: string;
-  channel: string;
-  office: string;
-  outcome: "booked" | "qualified_lead" | "not_qualified" | "missed" | "voicemail" | "unknown";
-  answered: boolean;
-  revenue: number | null;
-  agent_id: string | null;
-  is_pseudo: boolean;
-}
-
 export interface CallerSegment {
   is_returning: boolean;
   calls: number;
@@ -274,19 +259,6 @@ export interface SourceQualityRate {
   source: string;
   calls: number;
   flagged: number;
-}
-
-export interface Summary {
-  calls: number;
-  answered: number;
-  answer_rate: number;
-  booked: number;
-  qualified_leads: number;
-  booking_rate: number;
-  revenue: number;
-  revenue_per_call: number;
-  start: string;
-  end: string;
 }
 
 export interface ValueStats {

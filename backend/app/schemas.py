@@ -106,19 +106,6 @@ class FilterOptions(BaseModel):
     has_pseudo: bool
 
 
-class Summary(BaseModel):
-    calls: int
-    answered: int
-    answer_rate: float
-    booked: int
-    qualified_leads: int
-    booking_rate: float
-    revenue: float
-    revenue_per_call: float
-    start: datetime
-    end: datetime
-
-
 class SourceOutcomes(BaseModel):
     source_id: str
     source: str
@@ -184,21 +171,6 @@ class SourceHistoryPoint(BaseModel):
     answered: int
     booked: int
     qualified_leads: int
-
-
-class CallRow(BaseModel):
-    call_id: str
-    started_at: datetime
-    duration_seconds: int
-    source_id: str
-    source: str
-    channel: str
-    office: str
-    outcome: Outcome
-    answered: bool
-    revenue: float | None
-    agent_id: str | None
-    is_pseudo: bool
 
 
 class DurationSpread(BaseModel):

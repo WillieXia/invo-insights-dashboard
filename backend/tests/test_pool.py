@@ -20,8 +20,8 @@ def test_exhausted_pool_returns_503_with_retry_after(client, monkeypatch):
     def busy(*_args, **_kwargs):
         raise PoolTimeout("no connection available")
 
-    monkeypatch.setattr(queries, "get_summary", busy)
-    response = client.get("/api/summary")
+    monkeypatch.setattr(queries, "get_outcomes_by_source", busy)
+    response = client.get("/api/outcomes-by-source")
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "2"
     assert response.json() == {"detail": "database is busy, retry shortly"}

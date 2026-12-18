@@ -15,6 +15,21 @@ def client():
 
 
 @pytest.fixture(scope="session")
+def totals(client):
+    def get(params: dict | None = None) -> dict:
+        rows = client.get("/api/outcomes-by-source", params=params or {}).json()
+        return {
+            "calls": sum(r["total"] for r in rows),
+            "answered": sum(r["answered"] for r in rows),
+            "booked": sum(r["booked"] for r in rows),
+            "qualified_leads": sum(r["qualified_lead"] for r in rows),
+            "revenue": sum(r["revenue"] for r in rows),
+        }
+
+    return get
+
+
+@pytest.fixture(scope="session")
 def truth(client):
     with cursor() as cur:
         cur.execute(

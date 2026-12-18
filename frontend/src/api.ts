@@ -8,7 +8,6 @@ import type {
   Granularity,
   OfficeMetrics,
   SourceOutcomes,
-  Summary,
   VolumePoint,
 } from "./types";
 import { isDiagnostics } from "./diagnostics";
@@ -70,8 +69,6 @@ export const api = {
   diagnostics: getDiagnostics,
   filterOptions: (includePseudo: boolean, signal?: AbortSignal) =>
     getJson<FilterOptions>(includePseudo ? "/api/filters?include_pseudo=true" : "/api/filters", signal),
-  summary: (f: Filters, signal?: AbortSignal) =>
-    getJson<Summary>(`/api/summary?${toParams(f)}`, signal),
   outcomesBySource: (f: Filters, signal?: AbortSignal) =>
     getJson<SourceOutcomes[]>(`/api/outcomes-by-source?${toParams(f)}`, signal),
   history: (f: Filters, granularity: Granularity, signal?: AbortSignal) =>

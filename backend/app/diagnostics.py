@@ -8,8 +8,7 @@ from itertools import count
 MAX_EVENTS = 200
 MAX_MINUTES = 180
 PURPOSES = {
-    "/api/summary": "Headline numbers and the call funnel",
-    "/api/outcomes-by-source": "Calls and outcomes per marketing source",
+    "/api/outcomes-by-source": "Headline numbers, funnel, and outcomes per source",
     "/api/history": "Calls and revenue over time",
     "/api/source-history": "Per-source calls over time (funnel expand)",
     "/api/insights": "Insights tab charts",
@@ -17,7 +16,6 @@ PURPOSES = {
     "/api/offices": "Office map and spend",
     "/api/volume": "Call volume by hour",
     "/api/filters": "Filter dropdown options",
-    "/api/calls": "Recent calls list",
 }
 RECENT = timedelta(minutes=15)
 UNTRACKED_PATHS = {"/api/health", "/api/diagnostics"}

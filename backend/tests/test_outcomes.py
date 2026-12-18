@@ -9,39 +9,15 @@ from app.queries import STORED_OUTCOMES
 OUTCOMES = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "unknown"]
 
 
-@pytest.mark.parametrize(
-    "case",
-    ["full", "default", "booked", "campaign_and_unattributed", "unattributed"],
-)
-def test_outcomes_rows_add_up_to_the_summary(client, truth, case):
-    full = truth["full"]
-    params = {
-        "full": full,
-        "default": {},
-        "booked": {**full, "outcome": "booked"},
-        "campaign_and_unattributed": {**full, "source": [truth["campaign"]["id"], "unattributed"]},
-        "unattributed": {**full, "source": ["unattributed"]},
-    }[case]
-    rows = client.get("/api/outcomes-by-source", params=params).json()
-    summary = client.get("/api/summary", params=params).json()
-    assert sum(r["total"] for r in rows) == summary["calls"]
-    assert sum(r["answered"] for r in rows) == summary["answered"]
-    assert sum(r["booked"] for r in rows) == summary["booked"]
-    assert sum(r["qualified_lead"] for r in rows) == summary["qualified_leads"]
-    assert round(sum(r["revenue"] for r in rows), 2) == round(summary["revenue"], 2)
-
-
-def test_summary_full_range(client, truth):
-    body = client.get("/api/summary", params=truth["full"]).json()
+def test_source_totals_match_the_full_range(client, truth, totals):
+    body = totals(truth["full"])
     assert body["calls"] == truth["calls"]
     assert body["answered"] == truth["answered"]
-    assert body["answer_rate"] == round(truth["answered"] / truth["calls"], 4)
     assert body["revenue"] == pytest.approx(truth["revenue"])
-    assert body["revenue_per_call"] == round(truth["revenue"] / truth["calls"], 2)
 
 
-def test_summary_default_window_is_last_seven_days(client, truth):
-    body = client.get("/api/summary").json()
+def test_default_window_is_last_seven_days(client, truth, totals):
+    body = totals()
     assert 0 < body["calls"] < truth["calls"]
 
 
@@ -65,20 +41,20 @@ def test_outcome_filter_narrows_results(client, truth):
 
 
 def test_invalid_params_return_400(client):
-    assert client.get("/api/summary", params={"outcome": "nope"}).status_code == 400
-    assert client.get("/api/summary", params={"from": "garbage"}).status_code == 400
-    assert client.get("/api/summary", params={"from": "2026-10-30", "to": "2026-09-01"}).status_code == 400
-    assert client.get("/api/summary", params={"from": "2020-01-01", "to": "2026-10-30"}).status_code == 400
+    assert client.get("/api/outcomes-by-source", params={"outcome": "nope"}).status_code == 400
+    assert client.get("/api/outcomes-by-source", params={"from": "garbage"}).status_code == 400
+    assert client.get("/api/outcomes-by-source", params={"from": "2026-10-30", "to": "2026-09-01"}).status_code == 400
+    assert client.get("/api/outcomes-by-source", params={"from": "2020-01-01", "to": "2026-10-30"}).status_code == 400
 
 
-def test_sql_injection_is_inert(client, truth):
+def test_sql_injection_is_inert(client, truth, totals):
     full = truth["full"]
-    r = client.get("/api/summary", params={**full, "source": "x'; DROP TABLE calls; --"})
+    r = client.get("/api/outcomes-by-source", params={**full, "source": "x'; DROP TABLE calls; --"})
     assert r.status_code == 400
-    unknown = client.get("/api/summary", params={**full, "source": "cmp_does_not_exist"})
+    unknown = client.get("/api/outcomes-by-source", params={**full, "source": "cmp_does_not_exist"})
     assert unknown.status_code == 200
-    assert unknown.json()["calls"] == 0
-    assert client.get("/api/summary", params=full).json()["calls"] == truth["calls"]
+    assert sum(r["total"] for r in unknown.json()) == 0
+    assert totals(full)["calls"] == truth["calls"]
 
 
 def test_stored_outcomes_match_the_schema_check():
@@ -92,36 +68,36 @@ def test_stored_outcomes_match_the_schema_check():
 
 
 @pytest.mark.parametrize("outcome", OUTCOMES)
-def test_each_outcome_filter_matches_its_label_counts(client, truth, outcome):
+def test_each_outcome_filter_matches_its_label_counts(client, truth, outcome, totals):
     unfiltered = client.get("/api/outcomes-by-source", params=truth["full"]).json()
     expected = sum(r[outcome] for r in unfiltered)
-    filtered = client.get("/api/summary", params={**truth["full"], "outcome": outcome}).json()
+    filtered = totals({**truth["full"], "outcome": outcome})
     assert filtered["calls"] == expected
 
 
-def test_combined_outcome_filter_is_a_union(client, truth):
+def test_combined_outcome_filter_is_a_union(client, truth, totals):
     unfiltered = client.get("/api/outcomes-by-source", params=truth["full"]).json()
     expected = sum(r["missed"] + r["unknown"] for r in unfiltered)
-    filtered = client.get("/api/summary", params={**truth["full"], "outcome": ["missed", "unknown"]}).json()
+    filtered = totals({**truth["full"], "outcome": ["missed", "unknown"]})
     assert filtered["calls"] == expected
 
 
-def test_timestamp_bounds_split_a_range_without_overlap(client, truth):
+def test_timestamp_bounds_split_a_range_without_overlap(client, truth, totals):
     first, last = truth["full"]["from"], truth["full"]["to"]
     middle = truth["first_day"] + timedelta(days=truth["days"] // 2)
     cut = f"{middle.isoformat()}T12:34:56Z"
-    whole = client.get("/api/summary", params={"from": first, "to": last}).json()["calls"]
-    before = client.get("/api/summary", params={"from": first, "to": cut}).json()["calls"]
-    after = client.get("/api/summary", params={"from": cut, "to": last}).json()["calls"]
+    whole = totals({"from": first, "to": last})["calls"]
+    before = totals({"from": first, "to": cut})["calls"]
+    after = totals({"from": cut, "to": last})["calls"]
     assert before + after == whole
     assert before > 0 and after > 0
 
 
-def test_timestamp_to_matches_the_inclusive_date_it_ends(client, truth):
+def test_timestamp_to_matches_the_inclusive_date_it_ends(client, truth, totals):
     day = truth["first_day"].isoformat()
     next_midnight = f"{(truth['first_day'] + timedelta(days=1)).isoformat()}T00:00:00Z"
-    by_date = client.get("/api/summary", params={"from": day, "to": day}).json()["calls"]
-    by_instant = client.get("/api/summary", params={"from": day, "to": next_midnight}).json()["calls"]
+    by_date = totals({"from": day, "to": day})["calls"]
+    by_instant = totals({"from": day, "to": next_midnight})["calls"]
     assert by_date == by_instant
 
 
@@ -168,27 +144,26 @@ def test_offices_split_calls_and_spend_without_loss(client, truth):
     assert len({o["location_id"] for o in offices}) == len(offices)
 
 
-def test_offices_respect_the_source_filter(client, truth):
+def test_offices_respect_the_source_filter(client, truth, totals):
     campaign = truth["campaign"]["id"]
     params = {**truth["full"], "source": campaign}
     offices = client.get("/api/offices", params=params).json()
-    summary = client.get("/api/summary", params=params).json()
+    summary = totals(params)
     source = next(r for r in client.get("/api/outcomes-by-source", params=params).json() if r["source_id"] == campaign)
     assert sum(o["calls"] for o in offices) == summary["calls"]
     assert sum(o["spend"] for o in offices) == pytest.approx(source["spend"])
 
 
-def test_location_filter_narrows_every_view_to_those_offices(client, truth):
+def test_location_filter_narrows_every_view_to_those_offices(client, truth, totals):
     offices = client.get("/api/offices", params=truth["full"]).json()
     picked = [o["location_id"] for o in offices[:2]]
     params = {**truth["full"], "location": picked}
-    summary = client.get("/api/summary", params=params).json()
+    summary = totals(params)
     sources = client.get("/api/outcomes-by-source", params=params).json()
     filtered = client.get("/api/offices", params=params).json()
     assert {o["location_id"] for o in filtered} == set(picked)
     assert summary["calls"] == sum(o["calls"] for o in offices[:2]) == sum(r["total"] for r in sources)
     assert sum(r["spend"] for r in sources) == pytest.approx(sum(o["spend"] for o in offices[:2]))
-    assert all(r["office"] in {o["name"] for o in offices[:2]} for r in client.get("/api/calls", params=params).json())
 
 
 def test_filter_options_list_real_locations(client):
@@ -201,11 +176,11 @@ def test_filter_options_list_real_locations(client):
 
 
 def test_invalid_location_ids_are_rejected(client, truth):
-    assert client.get("/api/summary", params={**truth["full"], "location": "x;drop"}).status_code == 400
+    assert client.get("/api/outcomes-by-source", params={**truth["full"], "location": "x;drop"}).status_code == 400
 
 
 @pytest.mark.parametrize("narrow", ["none", "location", "source"])
-def test_daily_history_adds_up_to_the_window_totals(client, truth, narrow):
+def test_daily_history_adds_up_to_the_window_totals(client, truth, narrow, totals):
     end = truth["last_day"]
     params = {"from": (end - timedelta(days=29)).isoformat(), "to": end.isoformat()}
     if narrow == "location":
@@ -214,7 +189,7 @@ def test_daily_history_adds_up_to_the_window_totals(client, truth, narrow):
         params["source"] = truth["campaign"]["id"]
     days = client.get("/api/history", params=params).json()
     sources = client.get("/api/outcomes-by-source", params=params).json()
-    summary = client.get("/api/summary", params=params).json()
+    summary = totals(params)
     paid = [r for r in sources if r["spend"] > 0]
     assert len(days) == 30
     assert sum(d["calls"] for d in days) == summary["calls"]
@@ -226,7 +201,7 @@ def test_daily_history_adds_up_to_the_window_totals(client, truth, narrow):
     assert sum(d["paid_revenue"] for d in days) == pytest.approx(sum(r["revenue"] for r in paid))
 
 
-def test_hourly_history_matches_daily_totals(client, truth):
+def test_hourly_history_matches_daily_totals(client, truth, totals):
     end = truth["last_day"]
     params = {"from": (end - timedelta(days=6)).isoformat(), "to": end.isoformat()}
     daily = client.get("/api/history", params=params).json()

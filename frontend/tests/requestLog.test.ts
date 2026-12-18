@@ -11,13 +11,13 @@ const failure = (path: string, status: number | null = 503) => ({
 
 test("records failures newest first with time and id", () => {
   const log = createRequestLog(10, () => new Date("2026-12-16T10:00:00Z"));
-  log.record(failure("/api/summary"));
+  log.record(failure("/api/offices"));
   log.record(failure("/api/volume", null));
   const entries = log.list();
   assert.equal(entries.length, 2);
   assert.equal(entries[0].path, "/api/volume");
   assert.equal(entries[0].status, null);
-  assert.equal(entries[1].path, "/api/summary");
+  assert.equal(entries[1].path, "/api/offices");
   assert.equal(entries[1].at, "2026-12-16T10:00:00.000Z");
   assert.notEqual(entries[0].id, entries[1].id);
 });
@@ -40,13 +40,13 @@ test("notifies subscribers and keeps snapshots stable between changes", () => {
   });
   const before = log.list();
   assert.equal(log.list(), before);
-  log.record(failure("/api/calls"));
+  log.record(failure("/api/history"));
   assert.notEqual(log.list(), before);
   log.clear();
   log.clear();
   assert.equal(calls, 2);
   assert.equal(log.list().length, 0);
   unsubscribe();
-  log.record(failure("/api/calls"));
+  log.record(failure("/api/history"));
   assert.equal(calls, 2);
 });
