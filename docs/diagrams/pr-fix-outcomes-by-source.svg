@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="200" viewBox="0 0 720 200" font-family="Inter, system-ui, sans-serif" font-size="13">
+  <rect width="720" height="200" fill="#ffffff"/>
+  <text x="24" y="34" font-size="17" font-weight="600" fill="#0f172a">Outcomes by source: read the renamed label field</text>
+  <rect x="24" y="58" width="200" height="110" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="40" y="84" font-weight="600" fill="#0f172a">/api/breakdown row</text>
+  <text x="40" y="108" fill="#334155">key, label, calls,</text>
+  <text x="40" y="128" fill="#334155">booked, missed, ...</text>
+  <text x="40" y="148" fill="#334155">(no source field)</text>
+  <path d="M232 113 H292" stroke="#0f766e" stroke-width="2"/>
+  <path d="M292 113 l-8 -4 v8 z" fill="#0f766e"/>
+  <rect x="300" y="58" width="190" height="110" rx="10" fill="#fff7ed" stroke="#c2410c"/>
+  <text x="316" y="84" font-weight="600" fill="#0f172a">Before</text>
+  <text x="316" y="108" fill="#334155">YAxis dataKey="source"</text>
+  <text x="316" y="128" fill="#334155">undefined category</text>
+  <text x="316" y="148" fill="#334155">no bars drawn</text>
+  <rect x="510" y="58" width="190" height="110" rx="10" fill="#ecfdf5" stroke="#0f766e"/>
+  <text x="526" y="84" font-weight="600" fill="#0f172a">After</text>
+  <text x="526" y="108" fill="#334155">YAxis dataKey="label"</text>
+  <text x="526" y="128" fill="#334155">one stacked bar</text>
+  <text x="526" y="148" fill="#334155">per source</text>
+</svg>
