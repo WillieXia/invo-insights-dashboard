@@ -34,7 +34,7 @@ $exists = psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'"
 if (-not $exists) { psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db" }
 
 $env:PGDATABASE = $db
-psql -v ON_ERROR_STOP=1 -q -f sql/01_schema.sql
+psql -1 -v ON_ERROR_STOP=1 -q -f sql/01_schema.sql
 if ($LASTEXITCODE -ne 0) { throw "schema setup failed" }
 psql -v ON_ERROR_STOP=1 -q -f sql/06_pipeline_login.sql
 if ($LASTEXITCODE -ne 0) { throw "pipeline login setup failed" }

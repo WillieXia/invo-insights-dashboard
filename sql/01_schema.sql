@@ -526,20 +526,6 @@ BEGIN
 END
 $$;
 
-DO $$
-BEGIN
-    IF to_regclass('public.call_journey') IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
-                       WHERE table_schema = 'public' AND table_name = 'call_journey'
-                         AND column_name = 'caller_number_hash') THEN
-        DROP TABLE call_journey;
-        IF to_regclass('public.call_journey_state') IS NOT NULL THEN
-            DELETE FROM call_journey_state;
-        END IF;
-    END IF;
-END
-$$;
-
 CREATE TABLE IF NOT EXISTS call_journey (
     include_pseudo boolean NOT NULL,
     started_at timestamptz NOT NULL,
@@ -552,13 +538,13 @@ CREATE TABLE IF NOT EXISTS call_journey (
     first_booking boolean NOT NULL,
     calls_to_book integer,
     days_to_book integer,
-    caller_number_hash text NOT NULL,
+    caller_number_hash text,
     campaign_id text,
-    location_id text NOT NULL,
+    location_id text,
     outcome text,
-    answered boolean NOT NULL,
+    answered boolean,
     revenue_usd numeric(10, 2),
-    is_pseudo boolean NOT NULL,
+    is_pseudo boolean,
     PRIMARY KEY (include_pseudo, started_at, call_id)
 );
 
@@ -566,6 +552,24 @@ CREATE TABLE IF NOT EXISTS call_journey_state (
     built_at timestamptz NOT NULL,
     follow_up_days integer NOT NULL
 );
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'public' AND table_name = 'call_journey'
+                     AND column_name = 'caller_number_hash') THEN
+        ALTER TABLE call_journey
+            ADD COLUMN caller_number_hash text,
+            ADD COLUMN campaign_id text,
+            ADD COLUMN location_id text,
+            ADD COLUMN outcome text,
+            ADD COLUMN answered boolean,
+            ADD COLUMN revenue_usd numeric(10, 2),
+            ADD COLUMN is_pseudo boolean;
+        DELETE FROM call_journey_state;
+    END IF;
+END
+$$;
 
 CREATE OR REPLACE FUNCTION call_journey_stale() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$

@@ -33,7 +33,7 @@ All times are UTC. "Now" is the latest call in the data, not the wall clock, so 
 | `dashboard_role` | the API | read the clean tables only; no access to `raw`, every session read-only |
 
 ## How data gets in
-`scripts/load.ps1` reads `.env`, applies `sql/01_schema.sql` as the admin, then runs `sql/02_load.sql` as `pipeline_role` in one transaction:
+`scripts/load.ps1` reads `.env`, applies `sql/01_schema.sql` as the admin in one transaction (so a migration that rebuilds a rollup is never visible half done), then runs `sql/02_load.sql` as `pipeline_role` in one transaction:
 1. Truncate the raw and clean tables
 2. `\copy` the three CSVs from `data/` into `raw.*` unchanged
 3. Insert into the clean tables, casting types, keeping only the newest version of each call (by `updated_at`), and setting `dq_flag` to `missing_campaign` or `answered_no_outcome`
