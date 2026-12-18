@@ -1002,8 +1002,25 @@ def _from_rollups(result: dict) -> dict:
     return result
 
 
+LOCATION_ZONES = sql.SQL("SELECT timezone FROM locations")
+WHOLE_HOUR_OFFSETS = sql.SQL(
+    "SELECT COALESCE(bool_and(extract(minute FROM (v.t AT TIME ZONE COALESCE(z.timezone, 'UTC')) "
+    "- (v.t AT TIME ZONE 'UTC')) = 0), true) AS ok "
+    "FROM ({zones}) z CROSS JOIN (VALUES (%(start)s::timestamptz), (%(end)s::timestamptz)) v(t)"
+)
+
+
+def _whole_hour_offsets(cur, f: Filters, zones: sql.Composable = LOCATION_ZONES, params: dict | None = None) -> bool:
+    cur.execute(WHOLE_HOUR_OFFSETS.format(zones=zones), {"start": f.start, "end": f.end, **(params or {})})
+    return bool(one(cur)["ok"])
+
+
 def _use_insight_rollup(cur, f: Filters) -> bool:
-    return f.end - f.start > timedelta(days=ROLLUP_INSIGHT_DAYS) and _use_rollup(cur, f, True)
+    return (
+        f.end - f.start > timedelta(days=ROLLUP_INSIGHT_DAYS)
+        and _use_rollup(cur, f, True)
+        and _whole_hour_offsets(cur, f)
+    )
 
 
 def get_insights(f: Filters) -> dict:

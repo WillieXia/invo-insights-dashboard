@@ -287,7 +287,11 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         changed := format('SELECT %s, -1 AS sign FROM old_rows', cols);
     ELSE
-        changed := format('SELECT %1$s, 1 AS sign FROM new_rows UNION ALL SELECT %1$s, -1 FROM old_rows', cols);
+        changed := format(
+            'SELECT %1$s, sum(sign)::int AS sign FROM (SELECT %1$s, 1 AS sign FROM new_rows '
+            'UNION ALL SELECT %1$s, -1 FROM old_rows) x GROUP BY %1$s HAVING sum(sign) <> 0',
+            cols
+        );
     END IF;
     EXECUTE rollup_upsert_sql(changed);
     IF TG_OP <> 'INSERT' THEN
