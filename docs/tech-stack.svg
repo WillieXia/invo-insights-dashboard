@@ -1,114 +1,163 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" font-family="Arial, Helvetica, sans-serif" fill="#1f2933">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 720" width="1240" height="720" font-family="Arial, Helvetica, sans-serif" fill="#1f2933">
   <title>INVO Insights tech stack</title>
-  <desc>CSV files are loaded into PostgreSQL by a PowerShell script. A FastAPI service reads the clean tables and serves JSON to a React and TypeScript dashboard.</desc>
+  <desc>CSV files and generated pseudo data are loaded into PostgreSQL 18 by a PowerShell script. Triggers keep daily rollups and filter metadata current, and each load rebuilds the caller-journey table. A FastAPI service reads them as a read-only role and serves JSON to a React and TypeScript dashboard with Dashboard, Insights and Diagnostics tabs. GitHub Actions runs tests, linters, CodeQL and a Claude risk review on every pull request.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
     </marker>
   </defs>
-  <rect width="1200" height="560" fill="#ffffff"/>
+  <rect width="1240" height="720" fill="#ffffff"/>
 
   <text x="30" y="40" font-size="22" font-weight="bold">INVO Insights: tech stack</text>
   <text x="30" y="62" font-size="13" fill="#6b7280">Data flows left to right, from raw CSV files to the marketing manager's browser</text>
 
-  <text x="130" y="96" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">INGEST</text>
-  <text x="440" y="96" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">STORE</text>
-  <text x="770" y="96" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">SERVE</text>
-  <text x="1075" y="96" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">PRESENT</text>
+  <text x="135" y="100" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">INGEST</text>
+  <text x="455" y="100" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">STORE</text>
+  <text x="790" y="100" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">SERVE</text>
+  <text x="1105" y="100" font-size="12" font-weight="bold" fill="#6b7280" text-anchor="middle">PRESENT</text>
 
-  <rect x="30" y="110" width="200" height="120" rx="8" fill="#eef2f7" stroke="#6b7f99" stroke-width="2"/>
-  <text x="130" y="136" font-size="15" font-weight="bold" text-anchor="middle">CSV source files</text>
-  <text x="130" y="162" font-size="12" text-anchor="middle">calls.csv</text>
-  <text x="130" y="180" font-size="12" text-anchor="middle">campaigns.csv</text>
-  <text x="130" y="198" font-size="12" text-anchor="middle">locations.csv</text>
-  <text x="130" y="219" font-size="11" fill="#6b7280" text-anchor="middle">Google Drive, git-ignored</text>
+  <rect x="30" y="114" width="210" height="112" rx="8" fill="#eef2f7" stroke="#6b7f99" stroke-width="2"/>
+  <text x="135" y="140" font-size="15" font-weight="bold" text-anchor="middle">Source data</text>
+  <text x="135" y="164" font-size="12" text-anchor="middle">calls, campaigns, locations CSV</text>
+  <text x="135" y="184" font-size="12" text-anchor="middle">gen_pseudo.py: synthetic calls</text>
+  <text x="135" y="204" font-size="11" fill="#6b7280" text-anchor="middle">marked is_pseudo, git-ignored</text>
 
-  <line x1="130" y1="232" x2="130" y2="288" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="135" y1="228" x2="135" y2="268" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <rect x="30" y="290" width="200" height="130" rx="8" fill="#eef2f7" stroke="#6b7f99" stroke-width="2"/>
-  <text x="130" y="316" font-size="15" font-weight="bold" text-anchor="middle">Load script</text>
-  <text x="130" y="340" font-size="12" text-anchor="middle">PowerShell + psql</text>
-  <text x="130" y="360" font-size="12" text-anchor="middle">\copy into raw tables</text>
-  <text x="130" y="380" font-size="12" text-anchor="middle">one transaction</text>
-  <text x="130" y="400" font-size="12" text-anchor="middle">dedupe: latest updated_at</text>
+  <rect x="30" y="270" width="210" height="190" rx="8" fill="#eef2f7" stroke="#6b7f99" stroke-width="2"/>
+  <text x="135" y="296" font-size="15" font-weight="bold" text-anchor="middle">load.ps1</text>
+  <text x="135" y="318" font-size="12" text-anchor="middle">PowerShell + psql</text>
+  <text x="135" y="342" font-size="12" text-anchor="middle">1. apply 01_schema.sql</text>
+  <text x="135" y="360" font-size="11" fill="#6b7280" text-anchor="middle">admin, one transaction</text>
+  <text x="135" y="384" font-size="12" text-anchor="middle">2. \copy into raw, dedupe</text>
+  <text x="135" y="402" font-size="12" text-anchor="middle">3. rebuild call_journey</text>
+  <text x="135" y="420" font-size="12" text-anchor="middle">4. write load_audit</text>
+  <text x="135" y="444" font-size="11" fill="#6b7280" text-anchor="middle">as pipeline_role</text>
 
-  <line x1="232" y1="355" x2="318" y2="355" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
-  <text x="275" y="345" font-size="11" fill="#555" text-anchor="middle">pipeline</text>
-  <text x="275" y="373" font-size="11" fill="#555" text-anchor="middle">role</text>
+  <line x1="242" y1="365" x2="298" y2="365" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <rect x="320" y="110" width="240" height="310" rx="8" fill="#eaf4ee" stroke="#4a8f68" stroke-width="2"/>
-  <text x="440" y="136" font-size="15" font-weight="bold" text-anchor="middle">PostgreSQL 18</text>
-  <text x="440" y="153" font-size="11" fill="#6b7280" text-anchor="middle">database: invo_insights</text>
-  <rect x="338" y="168" width="204" height="70" rx="6" fill="#ffffff" stroke="#4a8f68"/>
-  <text x="440" y="190" font-size="13" font-weight="bold" text-anchor="middle">raw schema</text>
-  <text x="440" y="208" font-size="11" text-anchor="middle">calls, campaigns, locations</text>
-  <text x="440" y="225" font-size="11" fill="#6b7280" text-anchor="middle">all text, keeps duplicates</text>
-  <rect x="338" y="252" width="204" height="82" rx="6" fill="#ffffff" stroke="#4a8f68"/>
-  <text x="440" y="274" font-size="13" font-weight="bold" text-anchor="middle">clean tables</text>
-  <text x="440" y="292" font-size="11" text-anchor="middle">calls, campaigns, locations</text>
-  <text x="440" y="309" font-size="11" fill="#6b7280" text-anchor="middle">typed, PK/FK, checks</text>
-  <text x="440" y="325" font-size="11" fill="#6b7280" text-anchor="middle">5,000 deduped calls</text>
-  <rect x="338" y="348" width="204" height="62" rx="6" fill="#ffffff" stroke="#4a8f68"/>
-  <text x="440" y="368" font-size="12" font-weight="bold" text-anchor="middle">Roles</text>
-  <text x="440" y="385" font-size="11" text-anchor="middle">pipeline_role: load and build</text>
-  <text x="440" y="401" font-size="11" text-anchor="middle">dashboard_role: read-only</text>
+  <rect x="300" y="114" width="310" height="440" rx="8" fill="#eaf4ee" stroke="#4a8f68" stroke-width="2"/>
+  <text x="455" y="140" font-size="15" font-weight="bold" text-anchor="middle">PostgreSQL 18</text>
+  <text x="455" y="157" font-size="11" fill="#6b7280" text-anchor="middle">7.9M calls in the full dataset</text>
 
-  <line x1="562" y1="265" x2="648" y2="265" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
-  <text x="605" y="255" font-size="11" fill="#555" text-anchor="middle">SQL</text>
-  <text x="605" y="285" font-size="11" fill="#555" text-anchor="middle">read-only</text>
+  <rect x="318" y="170" width="274" height="50" rx="6" fill="#ffffff" stroke="#4a8f68"/>
+  <text x="455" y="190" font-size="13" font-weight="bold" text-anchor="middle">raw schema</text>
+  <text x="455" y="208" font-size="11" text-anchor="middle">text columns, keeps duplicates</text>
 
-  <rect x="650" y="110" width="240" height="310" rx="8" fill="#fdf4e3" stroke="#c9902a" stroke-width="2"/>
-  <text x="770" y="136" font-size="15" font-weight="bold" text-anchor="middle">FastAPI</text>
-  <text x="770" y="153" font-size="11" fill="#6b7280" text-anchor="middle">Python 3.12, pydantic</text>
-  <rect x="668" y="168" width="204" height="44" rx="6" fill="#ffffff" stroke="#c9902a"/>
-  <text x="770" y="186" font-size="12" font-weight="bold" text-anchor="middle">uvicorn</text>
-  <text x="770" y="202" font-size="11" text-anchor="middle">ASGI server on :8000</text>
-  <rect x="668" y="224" width="204" height="92" rx="6" fill="#ffffff" stroke="#c9902a"/>
-  <text x="770" y="243" font-size="12" font-weight="bold" text-anchor="middle">REST routes under /api</text>
-  <text x="770" y="262" font-size="11" text-anchor="middle">filters, summary</text>
-  <text x="770" y="278" font-size="11" text-anchor="middle">outcomes-by-source</text>
-  <text x="770" y="294" font-size="11" text-anchor="middle">volume, calls</text>
-  <text x="770" y="309" font-size="10" fill="#6b7280" text-anchor="middle">filter: date, source, outcome</text>
-  <rect x="668" y="328" width="204" height="40" rx="6" fill="#ffffff" stroke="#c9902a"/>
-  <text x="770" y="345" font-size="12" font-weight="bold" text-anchor="middle">Validation</text>
-  <text x="770" y="360" font-size="11" text-anchor="middle">typed params, 400 on bad input</text>
-  <rect x="668" y="378" width="204" height="32" rx="6" fill="#ffffff" stroke="#c9902a"/>
-  <text x="770" y="399" font-size="12" text-anchor="middle">psycopg 3 pool, parameterized SQL</text>
+  <rect x="318" y="230" width="274" height="58" rx="6" fill="#ffffff" stroke="#4a8f68"/>
+  <text x="455" y="250" font-size="13" font-weight="bold" text-anchor="middle">clean tables</text>
+  <text x="455" y="267" font-size="11" text-anchor="middle">calls, campaigns, locations</text>
+  <text x="455" y="282" font-size="11" fill="#6b7280" text-anchor="middle">typed, keys, checks, filter indexes</text>
 
-  <line x1="892" y1="265" x2="978" y2="265" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
-  <text x="935" y="255" font-size="11" fill="#555" text-anchor="middle">JSON</text>
-  <text x="935" y="285" font-size="11" fill="#555" text-anchor="middle">/api</text>
+  <line x1="455" y1="290" x2="455" y2="304" stroke="#4a8f68" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="466" y="301" font-size="10" fill="#4a8f68">triggers, same transaction</text>
 
-  <rect x="980" y="110" width="190" height="310" rx="8" fill="#f1ecf7" stroke="#7d5ba6" stroke-width="2"/>
-  <text x="1075" y="136" font-size="15" font-weight="bold" text-anchor="middle">React dashboard</text>
-  <text x="1075" y="153" font-size="11" fill="#6b7280" text-anchor="middle">TypeScript, in the browser</text>
-  <rect x="996" y="168" width="158" height="52" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
-  <text x="1075" y="188" font-size="12" font-weight="bold" text-anchor="middle">Vite</text>
-  <text x="1075" y="204" font-size="11" text-anchor="middle">dev server :5173</text>
-  <text x="1075" y="216" font-size="10" fill="#6b7280" text-anchor="middle">proxies /api to :8000</text>
-  <rect x="996" y="232" width="158" height="104" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
-  <text x="1075" y="251" font-size="12" font-weight="bold" text-anchor="middle">Components</text>
-  <text x="1075" y="270" font-size="11" text-anchor="middle">FilterBar</text>
-  <text x="1075" y="286" font-size="11" text-anchor="middle">KpiStrip</text>
-  <text x="1075" y="302" font-size="11" text-anchor="middle">OutcomesBySource</text>
-  <text x="1075" y="318" font-size="11" text-anchor="middle">VolumeChart, CallFeed</text>
-  <rect x="996" y="348" width="158" height="62" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
-  <text x="1075" y="368" font-size="12" font-weight="bold" text-anchor="middle">Recharts</text>
-  <text x="1075" y="385" font-size="11" text-anchor="middle">charts, URL-synced filters</text>
-  <text x="1075" y="401" font-size="11" text-anchor="middle">hourly refresh</text>
+  <rect x="318" y="306" width="274" height="74" rx="6" fill="#ffffff" stroke="#4a8f68"/>
+  <text x="455" y="326" font-size="13" font-weight="bold" text-anchor="middle">calls_daily, agents_daily</text>
+  <text x="455" y="343" font-size="11" text-anchor="middle">daily rollups with hour, duration</text>
+  <text x="455" y="358" font-size="11" text-anchor="middle">and booking-value buckets</text>
+  <text x="455" y="373" font-size="11" fill="#6b7280" text-anchor="middle">guarded: only triggers can write</text>
 
-  <rect x="30" y="455" width="350" height="70" rx="8" fill="#ffffff" stroke="#999" stroke-dasharray="6 4"/>
-  <text x="46" y="478" font-size="13" font-weight="bold">Quality</text>
-  <text x="46" y="498" font-size="12">pytest (11 API tests on real data)</text>
-  <text x="46" y="515" font-size="12">tsc typecheck and Vite build</text>
+  <rect x="318" y="388" width="134" height="58" rx="6" fill="#ffffff" stroke="#4a8f68"/>
+  <text x="385" y="408" font-size="12" font-weight="bold" text-anchor="middle">calls_meta</text>
+  <text x="385" y="424" font-size="10" text-anchor="middle">filter ranges, counts</text>
+  <text x="385" y="438" font-size="10" fill="#6b7280" text-anchor="middle">version per change</text>
 
-  <rect x="425" y="455" width="350" height="70" rx="8" fill="#ffffff" stroke="#999" stroke-dasharray="6 4"/>
-  <text x="441" y="478" font-size="13" font-weight="bold">Source control</text>
-  <text x="441" y="498" font-size="12">Git and GitHub (public repo)</text>
-  <text x="441" y="515" font-size="12">feature branch and pull request workflow</text>
+  <rect x="458" y="388" width="134" height="58" rx="6" fill="#ffffff" stroke="#4a8f68"/>
+  <text x="525" y="408" font-size="12" font-weight="bold" text-anchor="middle">call_journey</text>
+  <text x="525" y="424" font-size="10" text-anchor="middle">caller history per call</text>
+  <text x="525" y="438" font-size="10" fill="#6b7280" text-anchor="middle">rebuilt each load</text>
 
-  <rect x="820" y="455" width="350" height="70" rx="8" fill="#ffffff" stroke="#999" stroke-dasharray="6 4"/>
-  <text x="836" y="478" font-size="13" font-weight="bold">Runs today</text>
-  <text x="836" y="498" font-size="12">Local only, static data, times in UTC</text>
-  <text x="836" y="515" font-size="12">Credentials in git-ignored .env files</text>
+  <rect x="318" y="454" width="274" height="34" rx="6" fill="#ffffff" stroke="#4a8f68"/>
+  <text x="455" y="476" font-size="12" text-anchor="middle"><tspan font-weight="bold">load_audit</tspan>: rows read, dropped, flagged</text>
+
+  <rect x="318" y="496" width="274" height="48" rx="6" fill="#ffffff" stroke="#4a8f68"/>
+  <text x="455" y="515" font-size="12" font-weight="bold" text-anchor="middle">Roles</text>
+  <text x="455" y="533" font-size="11" text-anchor="middle">pipeline_role: load  ·  dashboard_role: read-only</text>
+
+  <line x1="612" y1="330" x2="658" y2="330" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="635" y="320" font-size="11" fill="#555" text-anchor="middle">SQL</text>
+  <text x="635" y="348" font-size="10" fill="#555" text-anchor="middle">read-only</text>
+
+  <rect x="660" y="114" width="260" height="440" rx="8" fill="#fdf4e3" stroke="#c9902a" stroke-width="2"/>
+  <text x="790" y="140" font-size="15" font-weight="bold" text-anchor="middle">FastAPI</text>
+  <text x="790" y="157" font-size="11" fill="#6b7280" text-anchor="middle">Python 3.12, pydantic, uvicorn</text>
+
+  <rect x="678" y="170" width="224" height="80" rx="6" fill="#ffffff" stroke="#c9902a"/>
+  <text x="790" y="190" font-size="12" font-weight="bold" text-anchor="middle">queries.py: overview</text>
+  <text x="790" y="208" font-size="11" text-anchor="middle">summary, sources, offices,</text>
+  <text x="790" y="223" font-size="11" text-anchor="middle">history, volume, calls, filters</text>
+  <text x="790" y="240" font-size="10" fill="#6b7280" text-anchor="middle">daily ranges read the rollups</text>
+
+  <rect x="678" y="260" width="224" height="80" rx="6" fill="#ffffff" stroke="#c9902a"/>
+  <text x="790" y="280" font-size="12" font-weight="bold" text-anchor="middle">insights.py</text>
+  <text x="790" y="298" font-size="11" text-anchor="middle">up to 30 days: exact, per call</text>
+  <text x="790" y="313" font-size="11" text-anchor="middle">over 30 days: rollups</text>
+  <text x="790" y="330" font-size="10" fill="#6b7280" text-anchor="middle">percentiles estimated from buckets</text>
+
+  <rect x="678" y="350" width="224" height="64" rx="6" fill="#ffffff" stroke="#c9902a"/>
+  <text x="790" y="370" font-size="12" font-weight="bold" text-anchor="middle">reconcile.py</text>
+  <text x="790" y="387" font-size="11" text-anchor="middle">every 30 min: rollups vs calls</text>
+  <text x="790" y="403" font-size="10" fill="#6b7280" text-anchor="middle">mismatched days fall back to calls</text>
+
+  <rect x="678" y="424" width="224" height="50" rx="6" fill="#ffffff" stroke="#c9902a"/>
+  <text x="790" y="444" font-size="12" font-weight="bold" text-anchor="middle">diagnostics</text>
+  <text x="790" y="462" font-size="11" text-anchor="middle">health, pool usage, events</text>
+
+  <rect x="678" y="484" width="224" height="60" rx="6" fill="#ffffff" stroke="#c9902a"/>
+  <text x="790" y="504" font-size="12" font-weight="bold" text-anchor="middle">psycopg 3 pool</text>
+  <text x="790" y="521" font-size="11" text-anchor="middle">parameterized SQL, retries</text>
+  <text x="790" y="536" font-size="10" fill="#6b7280" text-anchor="middle">validated params, 400 on bad input</text>
+
+  <line x1="922" y1="330" x2="978" y2="330" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="950" y="320" font-size="11" fill="#555" text-anchor="middle">JSON</text>
+  <text x="950" y="348" font-size="11" fill="#555" text-anchor="middle">/api</text>
+
+  <rect x="980" y="114" width="230" height="440" rx="8" fill="#f1ecf7" stroke="#7d5ba6" stroke-width="2"/>
+  <text x="1095" y="140" font-size="15" font-weight="bold" text-anchor="middle">React 19 dashboard</text>
+  <text x="1095" y="157" font-size="11" fill="#6b7280" text-anchor="middle">TypeScript, Vite</text>
+
+  <rect x="998" y="170" width="194" height="64" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="1095" y="190" font-size="12" font-weight="bold" text-anchor="middle">Dashboard tab</text>
+  <text x="1095" y="208" font-size="11" text-anchor="middle">KPIs, funnel, spend, trends,</text>
+  <text x="1095" y="223" font-size="11" text-anchor="middle">sources, office map, call feed</text>
+
+  <rect x="998" y="244" width="194" height="80" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="1095" y="264" font-size="12" font-weight="bold" text-anchor="middle">Insights tab</text>
+  <text x="1095" y="282" font-size="11" text-anchor="middle">answer heatmap, durations,</text>
+  <text x="1095" y="297" font-size="11" text-anchor="middle">booking value, agents,</text>
+  <text x="1095" y="312" font-size="11" text-anchor="middle">caller journeys</text>
+
+  <rect x="998" y="334" width="194" height="50" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="1095" y="354" font-size="12" font-weight="bold" text-anchor="middle">Diagnostics tab</text>
+  <text x="1095" y="372" font-size="11" text-anchor="middle">API, DB, rollup, data quality</text>
+
+  <rect x="998" y="394" width="194" height="80" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="1095" y="414" font-size="12" font-weight="bold" text-anchor="middle">Libraries</text>
+  <text x="1095" y="432" font-size="11" text-anchor="middle">Recharts: charts</text>
+  <text x="1095" y="447" font-size="11" text-anchor="middle">d3-geo + us-atlas: office map</text>
+  <text x="1095" y="462" font-size="11" text-anchor="middle">API types generated from Python</text>
+
+  <rect x="998" y="484" width="194" height="60" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="1095" y="504" font-size="12" font-weight="bold" text-anchor="middle">Filters in the URL</text>
+  <text x="1095" y="521" font-size="11" text-anchor="middle">date, source, office, outcome,</text>
+  <text x="1095" y="536" font-size="11" text-anchor="middle">pseudo data on or off</text>
+
+  <rect x="30" y="590" width="380" height="100" rx="8" fill="#ffffff" stroke="#999" stroke-dasharray="6 4"/>
+  <text x="46" y="614" font-size="13" font-weight="bold">CI on every pull request (GitHub Actions)</text>
+  <text x="46" y="636" font-size="12">Postgres load twice, trigger and privilege checks, pytest</text>
+  <text x="46" y="655" font-size="12">Ruff, Pyright, Biome, typecheck, build, unit tests</text>
+  <text x="46" y="674" font-size="12">CodeQL, gitleaks, pip-audit, npm audit</text>
+
+  <rect x="430" y="590" width="380" height="100" rx="8" fill="#ffffff" stroke="#999" stroke-dasharray="6 4"/>
+  <text x="446" y="614" font-size="13" font-weight="bold">Review and merge</text>
+  <text x="446" y="636" font-size="12">Claude risk assessment comments on each PR</text>
+  <text x="446" y="655" font-size="12">high risk needs a human risk-accepted label</text>
+  <text x="446" y="674" font-size="12">feature branches, squash merge to main</text>
+
+  <rect x="830" y="590" width="380" height="100" rx="8" fill="#ffffff" stroke="#999" stroke-dasharray="6 4"/>
+  <text x="846" y="614" font-size="13" font-weight="bold">Runs today</text>
+  <text x="846" y="636" font-size="12">Local: API on :8000, Vite on :5173 proxies /api</text>
+  <text x="846" y="655" font-size="12">Credentials in git-ignored .env files, no auth</text>
+  <text x="846" y="674" font-size="12">Data refreshes on each load</text>
 </svg>
