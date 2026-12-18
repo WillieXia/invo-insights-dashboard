@@ -37,7 +37,7 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
 - **Find ways to optimize writes:** partitioned loading per hourly trigger.
 - **Precompute the presets:** compute the 30-day, 90-day, 6-month and 1-year views right after each load.
 - **Split Insights:** run its sections as several Postgres queries in parallel, instead of one large one.
-- **Add caching:**
+- **Add caching:** to improve multi-user load times.
 - **Tune Postgres on a real server:**
   - raise `work_mem` from 4 MB to 32 MB for sorting;
   - raise `shared_buffers` to about 2 GB.
