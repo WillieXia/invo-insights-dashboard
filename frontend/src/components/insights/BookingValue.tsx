@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { poolWorth, rate, toShares } from "../../insights";
 import type { CountBucket, SourceQuality, ValueStats } from "../../types";
+import { CHART_MS } from "../../motion";
 import { AXIS, GRID, InsightCard, count, money, pct } from "./InsightCard";
 
 const BIN = 100;
@@ -29,7 +30,7 @@ export function ValueDistribution({ bins, stats }: { bins: CountBucket[] | null;
           <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} interval={0} />
           <YAxis tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <Tooltip formatter={(v, _n, item) => [`${pct(Number(v), 1)} (${count.format(Number(item?.payload?.count ?? 0))} bookings)`, "Share"]} labelFormatter={(l) => `From ${l}`} />
-          <Bar dataKey="share" fill="#0d9488" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="share" fill="#0d9488" radius={[6, 6, 0, 0]} animationDuration={CHART_MS} animationEasing="ease-out">
             <LabelList dataKey="share" position="top" formatter={(v) => (Number(v) >= 0.01 ? pct(Number(v)) : "")} fontSize={10} fill="#0f3d3a" />
           </Bar>
         </BarChart>

@@ -2,6 +2,7 @@ import type { Delta, DeltaKey } from "../period";
 import type { Granularity, KpiSummary, SeriesPoint, BreakdownRow } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
 import { LoadingIndicator, busyClass } from "./Loading";
+import { AnimatedNumber } from "../motion";
 import { SourceBreakdown, rankedSourceIds } from "./SourceBreakdown";
 import { SourceTrend } from "./SourceTrend";
 import type { SourceMetric } from "./SourceTrend";
@@ -120,7 +121,7 @@ export function FunnelStrip({
           <div
             key={s.key}
             className={`funnel-step kpi-expandable${open === s.key ? " is-open" : ""}${s.goal ? " is-goal" : ""}`}
-            style={{ ["--step-accent" as string]: s.accent }}
+            style={{ ["--step-accent" as string]: s.accent, ["--i" as string]: i }}
           >
             {s.link && (
               <span className={`funnel-arrow${s.link === "or" ? " is-or" : ""}`} aria-hidden="true">
@@ -143,7 +144,9 @@ export function FunnelStrip({
               <span className="funnel-title">{s.title}</span>
             </div>
             <div className="funnel-row">
-              <span className="funnel-value">{number.format(s.value)}</span>
+              <span className="funnel-value">
+                <AnimatedNumber text={number.format(s.value)} />
+              </span>
               {badge(s.countDelta)}
             </div>
             {s.rate && (

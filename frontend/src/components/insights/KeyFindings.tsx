@@ -2,6 +2,7 @@ import { WEEKDAYS, formatHour, poolWorth, rate, weakestSlot } from "../../insigh
 import type { Insights } from "../../types";
 import { count, money, pct } from "./InsightCard";
 import { LoadingIndicator, busyClass, useBusy } from "../Loading";
+import { AnimatedNumber } from "../../motion";
 
 const SHARE = 0.25;
 
@@ -73,10 +74,12 @@ export function KeyFindings({ data }: { data: Insights | null }) {
       <LoadingIndicator busy={busy} />
       {data === null
         ? Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton finding-skeleton" />)
-        : items.map((t) => (
-            <a key={t.label} className="finding" href={t.href} style={{ ["--finding-accent" as string]: t.tone }}>
+        : items.map((t, i) => (
+            <a key={t.label} className="finding" href={t.href} style={{ ["--finding-accent" as string]: t.tone, ["--i" as string]: i }}>
               <span className="finding-label">{t.label}</span>
-              <strong className="finding-value">{t.value}</strong>
+              <strong className="finding-value">
+                <AnimatedNumber text={t.value} />
+              </strong>
               <span className="finding-note">{t.note}</span>
             </a>
           ))}

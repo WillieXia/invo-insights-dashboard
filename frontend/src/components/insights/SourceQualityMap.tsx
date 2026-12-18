@@ -14,12 +14,12 @@ interface Dot {
   booked: number;
 }
 
-function Bubble(props: { cx?: number; cy?: number; payload?: Dot; size?: number }) {
-  const { cx, cy, payload, size } = props;
+function Bubble(props: { cx?: number; cy?: number; payload?: Dot; size?: number; index?: number }) {
+  const { cx, cy, payload, size, index } = props;
   if (cx === undefined || cy === undefined || !payload) return <g />;
   const r = Math.max(5, Math.sqrt((size ?? 100) / Math.PI));
   return (
-    <g>
+    <g className="bubble" style={{ ["--i" as string]: index ?? 0 }}>
       <circle cx={cx} cy={cy} r={r} fill="#0d9488" fillOpacity={0.4} stroke="#0d9488" />
       <text x={cx} y={cy - r - 5} textAnchor="middle" fontSize="12" fill="#0f3d3a">
         {payload.name.replace(/^[^-]+ - /, "")}
@@ -52,7 +52,7 @@ export function SourceQualityMap({ sources }: { sources: SourceQuality[] | null 
       wide
       emptyText={`No source has at least ${MIN_ANSWERED} answered calls and a booking in this range.`}
     >
-      <ResponsiveContainer width="100%" height={480}>
+      <ResponsiveContainer width="100%" height={480} className="quality-plot">
         <ScatterChart margin={{ top: 28, right: 24, bottom: 24, left: 8 }}>
           <CartesianGrid stroke={GRID} />
           <XAxis type="number" dataKey="rate" name="Booking rate" domain={["auto", "auto"]} tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={AXIS} axisLine={false} tickLine={false} label={{ value: "Booking rate (of answered calls)", position: "insideBottom", offset: -12, fontSize: 11, fill: "#5f7f7a" }} />

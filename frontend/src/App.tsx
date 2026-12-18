@@ -17,6 +17,7 @@ import { paidTotals, spendMetrics, validity } from "./spend";
 import { summarize } from "./summarize";
 import { useDebounced } from "./useDebounced";
 import { useDiagnostics } from "./useDiagnostics";
+import { useMotionEffects, useScrollSpy } from "./motion";
 import { OUTCOMES, RANGE_KEYS, SOURCE_ID_PATTERN, hasData } from "./types";
 import type {
   FilterOptions,
@@ -104,8 +105,18 @@ function requestKey(filters: Filters | undefined, granularity: Granularity | nul
   return JSON.stringify([filters ?? null, granularity]);
 }
 
+const SECTIONS = [
+  { id: "top", label: "Overview" },
+  { id: "trend", label: "Volume" },
+  { id: "return", label: "Sources" },
+  { id: "offices", label: "Offices" },
+] as const;
+const SECTION_IDS = SECTIONS.map((s) => s.id);
+
 export default function App() {
   const [tab, setTab] = useState<Tab>(readTab);
+  useMotionEffects();
+  const section = useScrollSpy(SECTION_IDS, tab === "dashboard");
   const [options, setOptions] = useState<FilterOptions | null>(null);
   const [optionsPseudo, setOptionsPseudo] = useState<boolean | null>(null);
   const [filters, setFilters] = useState<Filters>(readFilters);
@@ -363,11 +374,11 @@ export default function App() {
           </div>
           {tab === "dashboard" && (
             <div className="topnav-links">
-              <a href="#top" aria-current="page">
-                Overview
-              </a>
-              <a href="#sources">Sources</a>
-              <a href="#volume">Volume</a>
+              {SECTIONS.map((s) => (
+                <a key={s.id} href={`#${s.id}`} aria-current={section === s.id ? "location" : undefined}>
+                  {s.label}
+                </a>
+              ))}
             </div>
           )}
           <div className="topnav-status">
@@ -414,11 +425,11 @@ export default function App() {
         </div>
       </nav>
       {tab === "diagnostics" ? (
-        <main className="app" id="top">
+        <main className="app tab-panel" id="top" key={tab}>
           <DiagnosticsView state={diagnostics.state} />
         </main>
       ) : tab === "insights" ? (
-        <main className="app" id="top">
+        <main className="app tab-panel" id="top" key={tab}>
           {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
           {loaded && effective && (
             <section className="hero hero-compact" aria-label="Insights filters">
@@ -445,7 +456,7 @@ export default function App() {
           <InsightsView filters={requested} refreshTick={refreshTick} />
         </main>
       ) : (
-        <main className="app" id="top">
+        <main className="app tab-panel" id="top" key={tab}>
           {options && !loaded && <p className="empty">No calls have been loaded yet.</p>}
           {loaded && effective && (
             <Hero
@@ -496,7 +507,6 @@ export default function App() {
             busy={priorBusy}
             historyBusy={sourceHistoryBusy}
           />
-          <span id="sources" />
           <CallTrend
             data={historyPoints}
             granularity={volumeGranularity}

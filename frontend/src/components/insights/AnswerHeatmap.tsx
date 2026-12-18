@@ -1,5 +1,6 @@
 import { MIN_SLOT_CALLS, WEEKDAYS, formatHour, rate, smoothedRate, weakestSlot } from "../../insights";
 import type { HeatCell } from "../../types";
+import { useState } from "react";
 import { InsightCard, count, pct } from "./InsightCard";
 
 const MIN_CALLS = MIN_SLOT_CALLS;
@@ -23,6 +24,7 @@ export function AnswerHeatmap({ cells }: { cells: HeatCell[] | null }) {
   const hours = Array.from({ length: Math.max(last - first + 1, 0) }, (_, i) => first + i);
   const byKey = new Map(rows.map((c) => [`${c.weekday}-${c.hour}`, c]));
   const worst = weakestSlot(rows);
+  const [cross, setCross] = useState<{ weekday: number; hour: number } | null>(null);
   return (
     <InsightCard
       title="Answer rate by hour and weekday"
@@ -36,7 +38,11 @@ export function AnswerHeatmap({ cells }: { cells: HeatCell[] | null }) {
       empty={rows.length === 0}
       wide
     >
-      <div className="heatmap" style={{ gridTemplateColumns: `44px repeat(${hours.length}, minmax(0, 1fr))` }}>
+      <div
+        className={`heatmap${cross ? " is-crossing" : ""}`}
+        style={{ gridTemplateColumns: `44px repeat(${hours.length}, minmax(0, 1fr))` }}
+        onPointerLeave={() => setCross(null)}
+      >
         <span />
         {hours.map((h) => (
           <span key={h} className="heat-col">
@@ -44,7 +50,16 @@ export function AnswerHeatmap({ cells }: { cells: HeatCell[] | null }) {
           </span>
         ))}
         {WEEKDAYS.map((day, i) => (
-          <HeatRow key={day} day={day} weekday={i + 1} hours={hours} byKey={byKey} average={average} />
+          <HeatRow
+            key={day}
+            day={day}
+            weekday={i + 1}
+            hours={hours}
+            byKey={byKey}
+            average={average}
+            cross={cross}
+            onCross={setCross}
+          />
         ))}
       </div>
       <p className="insight-legend">
@@ -57,19 +72,34 @@ export function AnswerHeatmap({ cells }: { cells: HeatCell[] | null }) {
   );
 }
 
-function HeatRow({ day, weekday, hours, byKey, average }: { day: string; weekday: number; hours: number[]; byKey: Map<string, HeatCell>; average: number }) {
+interface RowProps {
+  day: string;
+  weekday: number;
+  hours: number[];
+  byKey: Map<string, HeatCell>;
+  average: number;
+  cross: { weekday: number; hour: number } | null;
+  onCross: (slot: { weekday: number; hour: number } | null) => void;
+}
+
+function HeatRow({ day, weekday, hours, byKey, average, cross, onCross }: RowProps) {
   return (
     <>
-      <span className="heat-row">{day}</span>
-      {hours.map((h) => {
+      <span className={`heat-row${cross?.weekday === weekday ? " is-cross" : ""}`}>{day}</span>
+      {hours.map((h, i) => {
         const cell = byKey.get(`${weekday}-${h}`);
-        if (!cell || cell.calls < MIN_CALLS) return <span key={h} className="heat-cell heat-empty" />;
+        const lit = cross !== null && (cross.weekday === weekday || cross.hour === h);
+        const style = { ["--d" as string]: weekday + i };
+        if (!cell || cell.calls < MIN_CALLS)
+          return <span key={h} className={`heat-cell heat-empty${lit ? " is-cross" : ""}`} style={style} onPointerEnter={() => onCross({ weekday, hour: h })} />;
         const value = cell.answered / cell.calls;
         const score = smoothedRate(cell, average);
         return (
           <span
             key={h}
-            className={`heat-cell ${tone(score, average)}`}
+            className={`heat-cell ${tone(score, average)}${lit ? " is-cross" : ""}${cross?.weekday === weekday && cross.hour === h ? " is-focus" : ""}`}
+            style={style}
+            onPointerEnter={() => onCross({ weekday, hour: h })}
             title={`${day} ${formatHour(h)}: ${pct(value)} answered (${count.format(cell.answered)} of ${count.format(cell.calls)} calls)`}
           />
         );
