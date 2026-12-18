@@ -13,7 +13,7 @@ Tech stack diagram: `docs/tech-stack.svg`. More diagrams in `docs/diagrams/`: `l
 
 ## In scope
 - **Volume:** 5,000–10,000 calls a day.
-- **Pseudo data:** two years of synthetic calls, 7.9M in total, so every view is tested at production scale. Real calls are kept separate (`is_pseudo`), and a switch in the UI hides the pseudo data.
+- **Fast Load:** two years of synthetic calls, 7.9M in total should load less than <10s
 - **Hourly views:** ranges of up to 31 days; longer ranges are daily.
 
 ## Out of scope
