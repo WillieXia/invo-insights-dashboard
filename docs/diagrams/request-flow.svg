@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 760" width="1240" height="760" font-family="Arial, Helvetica, sans-serif" fill="#1f2933">
+  <title>What happens when a filter changes</title>
+  <desc>A filter change updates the URL, resolves the date range and prior window, waits 250 ms and cancels older requests, then sends parallel breakdown and series requests (or one insights request). The API picks rollups, raw calls or its Insights cache for each, and every card fills in as its own request returns.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1240" height="760" fill="#ffffff"/>
+  <text x="24" y="38" font-size="20" font-weight="bold" fill="#1f2933" text-anchor="start">INVO Insights: what happens when a filter changes</text>
+  <text x="24" y="60" font-size="12" fill="#6b7280" text-anchor="start">From one click in the browser to every card on the page, left to right</text>
+  <text x="144" y="96" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="middle">1. IN THE BROWSER</text>
+  <text x="470" y="96" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="middle">2. REQUESTS, IN PARALLEL</text>
+  <text x="820" y="96" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="middle">3. API PICKS A SOURCE</text>
+  <text x="1108" y="96" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="middle">4. DATA READ</text>
+  <rect x="24" y="112" width="240" height="64" rx="6" fill="#f3effa" stroke="#7d5ba6"/>
+  <text x="144" y="133" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle">Filter change</text>
+  <text x="144" y="151" font-size="11" fill="#1f2933" text-anchor="middle">date range, source, office,</text>
+  <text x="144" y="166" font-size="11" fill="#1f2933" text-anchor="middle">outcome, pseudo, hourly/daily</text>
+  <line x1="144" y1="176" x2="144" y2="200" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="24" y="202" width="240" height="49" rx="6" fill="#f3effa" stroke="#7d5ba6"/>
+  <text x="144" y="223" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle">URL updated</text>
+  <text x="144" y="241" font-size="11" fill="#1f2933" text-anchor="middle">every view is a shareable link</text>
+  <line x1="144" y1="251" x2="144" y2="275" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="24" y="277" width="240" height="64" rx="6" fill="#f3effa" stroke="#7d5ba6"/>
+  <text x="144" y="298" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle">Resolve the window</text>
+  <text x="144" y="316" font-size="11" fill="#1f2933" text-anchor="middle">clamp to loaded dates, trim to</text>
+  <text x="144" y="331" font-size="11" fill="#1f2933" text-anchor="middle">the latest call, pick prior window</text>
+  <line x1="144" y1="341" x2="144" y2="365" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="24" y="367" width="240" height="64" rx="6" fill="#f3effa" stroke="#7d5ba6"/>
+  <text x="144" y="388" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle">Wait 250 ms</text>
+  <text x="144" y="406" font-size="11" fill="#1f2933" text-anchor="middle">rapid clicks become one request;</text>
+  <text x="144" y="421" font-size="11" fill="#1f2933" text-anchor="middle">older requests are cancelled</text>
+  <rect x="300" y="112" width="340" height="58" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="314" y="133" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/breakdown?by=source</text>
+  <text x="626" y="133" font-size="10" fill="#6b7280" text-anchor="end">Overview · current window</text>
+  <text x="314" y="154" font-size="11" fill="#1f2933" text-anchor="start">fills: KPIs, funnel, spend tiles, top sources, return by source</text>
+  <rect x="300" y="182" width="340" height="58" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="314" y="203" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/breakdown?by=source</text>
+  <text x="626" y="203" font-size="10" fill="#6b7280" text-anchor="end">Overview · prior window</text>
+  <text x="314" y="224" font-size="11" fill="#1f2933" text-anchor="start">fills: every &quot;vs prior N days&quot; change badge</text>
+  <rect x="300" y="252" width="340" height="58" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="314" y="273" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/breakdown?by=office</text>
+  <text x="626" y="273" font-size="10" fill="#6b7280" text-anchor="end">Overview · current window</text>
+  <text x="314" y="294" font-size="11" fill="#1f2933" text-anchor="start">fills: office map pins and hover details</text>
+  <rect x="300" y="322" width="340" height="58" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="314" y="343" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/series?by=none</text>
+  <text x="626" y="343" font-size="10" fill="#6b7280" text-anchor="end">Overview · day or hour</text>
+  <text x="314" y="364" font-size="11" fill="#1f2933" text-anchor="start">fills: calls by outcome chart, spend history</text>
+  <rect x="300" y="392" width="340" height="58" rx="6" fill="#ffffff" stroke="#7d5ba6" stroke-dasharray="5 4"/>
+  <text x="314" y="413" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/series?by=source</text>
+  <text x="626" y="413" font-size="10" fill="#6b7280" text-anchor="end">Overview · while a funnel step is open</text>
+  <text x="314" y="434" font-size="11" fill="#1f2933" text-anchor="start">fills: per-source trend under the funnel</text>
+  <rect x="300" y="462" width="340" height="58" rx="6" fill="#ffffff" stroke="#7d5ba6"/>
+  <text x="314" y="483" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/insights</text>
+  <text x="626" y="483" font-size="10" fill="#6b7280" text-anchor="end">Insights tab · one request</text>
+  <text x="314" y="504" font-size="11" fill="#1f2933" text-anchor="start">fills: every Insights card</text>
+  <line x1="264" y1="391" x2="282" y2="391" stroke="#555" stroke-width="2"/>
+  <line x1="282" y1="141.0" x2="282" y2="491.0" stroke="#555" stroke-width="2"/>
+  <line x1="282" y1="141.0" x2="298" y2="141.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="282" y1="211.0" x2="298" y2="211.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="282" y1="281.0" x2="298" y2="281.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="282" y1="351.0" x2="298" y2="351.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="282" y1="421.0" x2="298" y2="421.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="282" y1="491.0" x2="298" y2="491.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="680" y="112" width="280" height="408.0" rx="10" fill="#fdf6e9" stroke="#c9902a"/>
+  <text x="820.0" y="136" font-size="15" font-weight="bold" fill="#1f2933" text-anchor="middle">FastAPI</text>
+  <text x="820.0" y="153" font-size="10" fill="#6b7280" text-anchor="middle">validate params (400 / 422), take a pooled connection</text>
+  <rect x="694" y="172" width="252" height="88" rx="6" fill="#ffffff" stroke="#c9902a"/>
+  <text x="708" y="191" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">breakdown and series</text>
+  <text x="708" y="209" font-size="11" fill="#1f2933" text-anchor="start">Daily, and the range passed the</text>
+  <text x="708" y="224" font-size="11" fill="#1f2933" text-anchor="start">30-minute rollup check?</text>
+  <text x="708" y="239" font-size="11" fill="#1f2933" text-anchor="start">• yes: read the daily rollups</text>
+  <text x="708" y="254" font-size="11" fill="#1f2933" text-anchor="start">• no, or hourly: read calls</text>
+  <rect x="694" y="274" width="252" height="103" rx="6" fill="#ffffff" stroke="#c9902a"/>
+  <text x="708" y="293" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">insights</text>
+  <text x="708" y="311" font-size="11" fill="#1f2933" text-anchor="start">Same filters and data version as</text>
+  <text x="708" y="326" font-size="11" fill="#1f2933" text-anchor="start">a recent request? Return it from</text>
+  <text x="708" y="341" font-size="11" fill="#1f2933" text-anchor="start">memory (200 entries, 30 min).</text>
+  <text x="708" y="356" font-size="11" fill="#1f2933" text-anchor="start">Otherwise compute: up to 30 days</text>
+  <text x="708" y="371" font-size="11" fill="#1f2933" text-anchor="start">exact from calls, longer from rollups.</text>
+  <line x1="640" y1="141.0" x2="678" y2="141.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="640" y1="211.0" x2="678" y2="211.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="640" y1="281.0" x2="678" y2="281.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="640" y1="351.0" x2="678" y2="351.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="640" y1="421.0" x2="678" y2="421.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="640" y1="491.0" x2="678" y2="491.0" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="1000" y="122" width="216" height="74" rx="6" fill="#e8f3ec" stroke="#4c8b62"/>
+  <text x="1108.0" y="144" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="middle">calls_daily, agents_daily</text>
+  <text x="1108.0" y="163" font-size="11" fill="#1f2933" text-anchor="middle">daily rollups, kept current</text>
+  <text x="1108.0" y="178" font-size="11" fill="#1f2933" text-anchor="middle">by triggers</text>
+  <line x1="960" y1="159" x2="998" y2="159" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="1000" y="232" width="216" height="74" rx="6" fill="#e8f3ec" stroke="#4c8b62"/>
+  <text x="1108.0" y="254" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="middle">calls</text>
+  <text x="1108.0" y="273" font-size="11" fill="#1f2933" text-anchor="middle">one row per call, used for</text>
+  <text x="1108.0" y="288" font-size="11" fill="#1f2933" text-anchor="middle">hourly views and fallbacks</text>
+  <line x1="960" y1="269" x2="998" y2="269" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="1000" y="342" width="216" height="74" rx="6" fill="#e8f3ec" stroke="#4c8b62"/>
+  <text x="1108.0" y="364" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="middle">Insights cache</text>
+  <text x="1108.0" y="383" font-size="11" fill="#1f2933" text-anchor="middle">API memory, cleared on a new</text>
+  <text x="1108.0" y="398" font-size="11" fill="#1f2933" text-anchor="middle">load or any data change</text>
+  <line x1="960" y1="379" x2="998" y2="379" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="24" y="560" width="1192" height="92" rx="10" fill="#f9fafb" stroke="#9ca3af"/>
+  <text x="40" y="584" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start">As results come back</text>
+  <text x="40" y="606" font-size="11" fill="#1f2933" text-anchor="start">• Each card has its own loading state: it dims and shows a spinner until its request returns, so a slow chart never blocks the KPIs.</text>
+  <text x="40" y="622" font-size="11" fill="#1f2933" text-anchor="start">• Results are matched to the filters that asked for them; an answer for an older selection is dropped instead of flashing on screen.</text>
+  <text x="40" y="638" font-size="11" fill="#1f2933" text-anchor="start">• Numbers count up to the new values, bars slide to their new widths, and change badges appear once the prior window arrives.</text>
+  <rect x="24" y="670" width="586" height="70" rx="10" fill="#ffffff" stroke="#9ca3af" stroke-dasharray="5 4"/>
+  <text x="40" y="692" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/filters</text>
+  <text x="40" y="710" font-size="11" fill="#1f2933" text-anchor="start">on page load, when pseudo data is toggled, on Refresh, and every hour:</text>
+  <text x="40" y="726" font-size="11" fill="#1f2933" text-anchor="start">date range, sources and offices for the dropdowns, read from calls_meta</text>
+  <rect x="630" y="670" width="586" height="70" rx="10" fill="#ffffff" stroke="#9ca3af" stroke-dasharray="5 4"/>
+  <text x="646" y="692" font-size="12" font-weight="bold" fill="#1f2933" text-anchor="start">/api/diagnostics</text>
+  <text x="646" y="710" font-size="11" fill="#1f2933" text-anchor="start">polled every 15 s on the Diagnostics tab, every 60 s elsewhere:</text>
+  <text x="646" y="726" font-size="11" fill="#1f2933" text-anchor="start">health, pool, rollup checks and the load&#x27;s data quality (cached per load)</text>
+</svg>
