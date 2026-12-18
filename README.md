@@ -21,24 +21,24 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
 - **SSO and authentication.**
 - **Hosting:** it runs locally.
 
-## Data and business decisions
-- **ROAS as the headline:** revenue and return per source matter more to a marketing manager than raw call counts.
-- **Estimated spend:**
-  - The data has budgets but no billed spend, so spend is the campaign's daily budget × its active time in the range.
-  - Spend is split by actual call movement during the day.
-  - It is labelled as an estimate everywhere it appears.
-- **One chart per story:**
-  - I first generated many dialog boxes that opened expanded graphs on click. It became too much context switching.
-  - Instead, each section tells one story in a single chart, with the outcomes overlaid.
-- **Only 14 sources:** sorting and picking the top campaigns happens in the browser.
+# High Level Key Tradeoffs
+- **Speed over exactness on long ranges:**
+  - Ranges over 30 days read daily rollups instead of every call, cutting the rows read by orders of magnitude. A 1-year view went from timing out to about 7 s.
+  - Totals, rates and charts stay exact. Percentiles and medians are estimated within buckets (±2.5–15 s for call length, ±$12.50 for booking value). With thousands of calls per range the difference is negligible, and these numbers are marked "≈ estimated".
+- **Slower writes for always-current reads:** triggers update the rollups in the same transaction as every write to `calls`. Writes are about 10% slower and deletes about 85% slower, which suits a read-heavy dashboard loaded in batches.
+- **Slower loads for fast caller history:** each load rebuilds `call_journey` (2–5 min on 7.9M calls), so follow-up and journey charts read one table instead of searching every caller's history. Between a write and the next rebuild, those charts show "updating" rather than running a slow live query.
+- **Estimated ad spend:** the data has budgets, not billed spend, so spend is the daily budget × active time. ROAS and cost per booking are only as accurate as that estimate, and they are labelled as estimates.
+- **In-memory cache over shared infrastructure:**
+  - Repeat Insights views come from API memory (about 0.06 s instead of 6 s), with no Redis to run.
+  - Each API worker keeps its own copy, and a write that bypasses the triggers can be served stale for up to 30 minutes.
 
 ## Database design decisions
 - **Raw, then clean:**
-  - CSVs land unchanged in `raw.*` tables.
-  - The load dedupes them, types them and flags bad rows into the production `calls`, `campaigns` and `locations`.
+  - CSVs land unchanged in `raw.*` tables. The load dedupes them, types them and flags bad rows into the production `calls`, `campaigns` and `locations`.
   - It runs in one transaction, so a failed load leaves the old data in place.
+  - Allows for modularity
 - **Daily rollups:**
-  - `calls_daily` and `agents_daily` hold one row per day and group, with counts per hour, call-length bucket and booking-value bucket.
+  - `calls_daily` and `agents_daily` hold one row per day and group, with counts per hour, call-length bucket and booking-value bucket. Separating out `agents_daily` significantly reduces `calls_daily` read.
   - Long ranges read days instead of calls, which cuts the rows each query reads.
   - Rolling up further to hourly gained almost nothing.
 - **Triggers keep the rollups in step:**
@@ -60,6 +60,17 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
 - **Precomputed caller history:** each load rebuilds `call_journey`, so follow-up and journey charts read one table in one pass.
 - **In progress ([#47](https://github.com/WillieXia/invo-insights-dashboard/pull/47)):** hourly loads that append the new rows and update every aggregate, instead of reloading everything.
 
+## Data and business decisions
+- **ROAS as the headline:** revenue and return per source matter more to a marketing manager than raw call counts.
+- **Estimated spend:**
+  - The data has budgets but no billed spend, so spend is the campaign's daily budget × its active time in the range.
+  - Spend is split by actual call movement during the day.
+  - It is labelled as an estimate everywhere it appears.
+- **One chart per story:**
+  - I first generated many dialog boxes that opened expanded graphs on click. It became too much context switching.
+  - Instead, each section tells one story in a single chart, with the outcomes overlaid.
+- **Only 14 sources:** sorting and picking the top campaigns happens in the browser.
+
 ## Developer experience decisions
 - **Diagnostics tab:** shows API and database health, connection-pool usage per endpoint, rollup checks and the load audit.
 - **CI on every pull request:** loads Postgres twice to catch database conflicts, runs the API tests, linters and type checks, and checks the frontend build.
@@ -75,6 +86,7 @@ More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each t
   - Any load invalidates the cache, and entries expire after 30 minutes.
 
 ## What I'd do differently with more time
+- **More realistic pseudo data:** data was generated improperly with Haiku. Created data based on existing trends causing unrealistic trends.
 - **Precompute the presets:** compute the 30-day, 90-day, 6-month and 1-year views right after each load.
 - **Split Insights:** run its sections as several Postgres queries in parallel, instead of one large one.
 - **Tune Postgres on a real server:**
