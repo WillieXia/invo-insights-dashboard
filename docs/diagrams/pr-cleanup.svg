@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="330" viewBox="0 0 760 330" font-family="Inter, system-ui, sans-serif" font-size="13">
+  <rect width="760" height="330" fill="#ffffff"/>
+  <text x="24" y="34" font-size="17" font-weight="600" fill="#0f172a">Cleanup: one module per job, shared SQL fragments, dead code removed</text>
+  <rect x="24" y="58" width="220" height="150" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="40" y="84" font-weight="600" fill="#0f172a">Before</text>
+  <text x="40" y="108" fill="#334155">queries.py: 1,133 lines</text>
+  <text x="40" y="128" fill="#334155">overview + Insights mixed</text>
+  <text x="40" y="148" fill="#334155">edge-day SQL copied 3x</text>
+  <text x="40" y="168" fill="#334155">series SQL copied 3x</text>
+  <text x="40" y="188" fill="#334155">03 builds indexes 05 drops</text>
+  <path d="M252 133 H300" stroke="#0f766e" stroke-width="2" marker-end="url(#a)"/>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#0f766e"/></marker></defs>
+  <rect x="308" y="58" width="200" height="150" rx="10" fill="#ecfdf5" stroke="#0f766e"/>
+  <text x="324" y="84" font-weight="600" fill="#0f172a">queries.py (635)</text>
+  <text x="324" y="108" fill="#334155">overview endpoints</text>
+  <text x="324" y="128" fill="#334155">DIMENSIONS, EDGE_CALLS,</text>
+  <text x="324" y="148" fill="#334155">DAY_START, ROLLUP_DAYS,</text>
+  <text x="324" y="168" fill="#334155">CALL_ROWS, SERIES</text>
+  <text x="324" y="188" fill="#334155">filter_where, use_rollup</text>
+  <rect x="532" y="58" width="204" height="150" rx="10" fill="#ecfdf5" stroke="#0f766e"/>
+  <text x="548" y="84" font-weight="600" fill="#0f172a">insights.py (480)</text>
+  <text x="548" y="108" fill="#334155">exact + rollup paths</text>
+  <text x="548" y="128" fill="#334155">caller-history pass</text>
+  <text x="548" y="148" fill="#334155">reuses the shared</text>
+  <text x="548" y="168" fill="#334155">fragments from queries</text>
+  <path d="M532 133 H512" stroke="#0f766e" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="24" y="230" width="712" height="76" rx="10" fill="#fff7ed" stroke="#c2410c"/>
+  <text x="40" y="254" font-weight="600" fill="#0f172a">Deleted</text>
+  <text x="40" y="276" fill="#334155">sql/05_filter_indexes.sql (merged into 03), unused reconcile duration_ms, OUTCOME_TEXT, dead CSS (.diag-grid, .metric-block),</text>
+  <text x="40" y="296" fill="#334155">3 copies of the test compare helper, 2 copies of the rollup test filters, 3 copies of the hourly range check</text>
+</svg>

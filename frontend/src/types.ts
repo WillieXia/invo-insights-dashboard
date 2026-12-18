@@ -53,15 +53,6 @@ export const OUTCOME_COLORS: Record<Outcome, string> = {
   unknown: "#cbd5e1",
 };
 
-export const OUTCOME_TEXT: Record<Outcome, string> = {
-  booked: "#047857",
-  qualified_lead: "#0369a1",
-  not_qualified: "#475569",
-  missed: "#be123c",
-  voicemail: "#b45309",
-  unknown: "#475569",
-};
-
 export const RANGE_KEYS = ["7d", "30d", "3m", "6m", "1y", "custom"] as const;
 
 export type RangeKey = (typeof RANGE_KEYS)[number];

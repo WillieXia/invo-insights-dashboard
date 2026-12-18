@@ -25,7 +25,7 @@ export function toShares(rows: { label: string; count: number }[]): Share[] {
 }
 
 export const MIN_SLOT_CALLS = 20;
-export const PRIOR_CALLS = 30;
+const PRIOR_CALLS = 30;
 
 export function smoothedRate(cell: HeatCell, average: number): number {
   return (cell.answered + PRIOR_CALLS * average) / (cell.calls + PRIOR_CALLS);

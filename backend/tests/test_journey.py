@@ -4,8 +4,9 @@ from typing import LiteralString, cast
 
 import pytest
 from psycopg import sql
+from tests.compare import same
 
-from app import queries
+from app import insights, queries
 from app.db import cursor, one
 from app.filters import Filters
 
@@ -38,24 +39,9 @@ def windows(client):
     return found
 
 
-def _same(a, b):
-    if isinstance(a, list):
-        assert len(a) == len(b)
-        for x, y in zip(a, b, strict=True):
-            _same(x, y)
-    elif isinstance(a, dict):
-        assert a.keys() == b.keys()
-        for k in a:
-            _same(a[k], b[k])
-    elif isinstance(a, float):
-        assert a == pytest.approx(b)
-    else:
-        assert a == b
-
-
 def _ready() -> bool:
     with cursor() as cur:
-        return queries._journey_ready(cur, {"follow": queries.FOLLOW_UP_DAYS})
+        return insights._journey_ready(cur, {"follow": insights.FOLLOW_UP_DAYS})
 
 
 def test_journey_table_is_fresh_after_a_load(client):
@@ -87,7 +73,7 @@ def test_writes_to_calls_mark_the_journey_table_stale(client):
 
 
 def test_a_different_follow_up_window_is_not_ready(monkeypatch, client):
-    monkeypatch.setattr(queries, "FOLLOW_UP_DAYS", queries.FOLLOW_UP_DAYS + 1)
+    monkeypatch.setattr(insights, "FOLLOW_UP_DAYS", insights.FOLLOW_UP_DAYS + 1)
     assert not _ready()
 
 
@@ -143,9 +129,9 @@ def _days(d: int) -> int:
 
 
 def _reference(f: Filters) -> dict:
-    where, params = queries._where(f)
-    params.update(incl=f.include_pseudo, follow=queries.FOLLOW_UP_DAYS)
-    filtered = queries.FILTERED.format(
+    where, params = queries.filter_where(f)
+    params.update(incl=f.include_pseudo, follow=insights.FOLLOW_UP_DAYS)
+    filtered = insights.FILTERED.format(
         outcome=queries.OUTCOME_EXPR,
         source_id=queries.SOURCE_ID_EXPR,
         source=queries.SOURCE_EXPR,
@@ -184,19 +170,19 @@ def test_journey_table_matches_a_live_reference(client, windows, extra):
             locations=extra.get("locations", ()),
             outcomes=extra.get("outcomes", ()),
         )
-        got = queries.get_insights(f)
+        got = insights.get_insights(f)
         want = _reference(f)
         assert got["journey_status"] == "ready"
         open_leads = {s["source_id"]: s["open_leads"] for s in got["sources"] if s["open_leads"]}
         assert open_leads == want.pop("open_leads")
         for section, expected in want.items():
-            _same(got[section], expected)
+            same(got[section], expected)
 
 
 def test_stale_journey_table_reports_updating(monkeypatch, client, windows):
     start, end, _ = windows[1]
-    monkeypatch.setattr(queries, "_journey_ready", lambda cur, params: False)
-    got = queries.get_insights(Filters(start=start, end=end, sources=(), outcomes=()))
+    monkeypatch.setattr(insights, "_journey_ready", lambda cur, params: False)
+    got = insights.get_insights(Filters(start=start, end=end, sources=(), outcomes=()))
     assert got["journey_status"] == "updating"
     for section in ("missed", "voicemail", "calls_to_book", "days_to_book", "segments"):
         assert got[section] is None
@@ -206,9 +192,9 @@ def test_stale_journey_table_reports_updating(monkeypatch, client, windows):
 
 def test_insights_never_join_calls_for_journey_sections(client):
     f = Filters(start=datetime(2026, 1, 1, tzinfo=UTC), end=datetime(2026, 2, 1, tzinfo=UTC), sources=(), outcomes=())
-    where, _ = queries._where(f)
+    where, _ = queries.filter_where(f)
     with cursor() as cur:
-        for section in queries._journey_sections(where).values():
+        for section in insights._journey_sections(where).values():
             text = section.as_string(cur.connection)
             assert "FROM call_journey c" in text
             assert "JOIN calls" not in text

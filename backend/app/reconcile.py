@@ -2,7 +2,6 @@ import logging
 import math
 import os
 import threading
-import time
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
@@ -146,7 +145,6 @@ def interval_seconds() -> float:
 class State:
     checked_at: datetime | None = None
     days_checked: int = 0
-    duration_ms: float | None = None
     error: str | None = None
     mismatched: frozenset[tuple[date, bool]] = field(default_factory=frozenset)
     meta_matches: bool | None = None
@@ -171,7 +169,6 @@ def public_error(error: BaseException) -> str:
 
 def run_once() -> State:
     global _active
-    started = time.perf_counter()
     try:
         with cursor() as cur:
             with _lock:
@@ -191,7 +188,6 @@ def run_once() -> State:
     with _lock:
         _state.checked_at = datetime.now(UTC)
         _state.days_checked = len(rows)
-        _state.duration_ms = round((time.perf_counter() - started) * 1000, 1)
         _state.error = None
         _state.mismatched = mismatched
         _state.meta_matches = meta_matches
