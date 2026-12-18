@@ -19,24 +19,16 @@ An inbound call dashboard for a marketing manager. It shows which marketing sour
 - **SSO and authentication.**
 - **Hosting:** it runs locally.
 
-## Data and business decisions
-- **ROAS as the headline:** revenue and return per source matter more to a marketing manager than raw call counts.
-- **Estimated spend:**
-  - The data has budgets but no billed spend, so spend is the campaign's daily budget × its active time in the range.
-  - Spend is split by actual call movement during the day.
-  - It is labelled as an estimate everywhere it appears.
-- **One chart per story:**
-  - I first generated many dialog boxes that opened expanded graphs on click. It became too much context switching.
-  - Instead, each section tells one story in a single chart, with the outcomes overlaid.
-- **Only 14 sources:** sorting and picking the top campaigns happens in the browser.
+# High Level Key Tradeoffs
+- Estimated data for 31+ days by rolling up data into daily buckets to significantly reduce table size. Percentile calculations might be slightly off, but law of large numbers proves neglibile difference.
 
 ## Database design decisions
 - **Raw, then clean:**
-  - CSVs land unchanged in `raw.*` tables.
-  - The load dedupes them, types them and flags bad rows into the production `calls`, `campaigns` and `locations`.
+  - CSVs land unchanged in `raw.*` tables. The load dedupes them, types them and flags bad rows into the production `calls`, `campaigns` and `locations`.
   - It runs in one transaction, so a failed load leaves the old data in place.
+  - Allows for modularity
 - **Daily rollups:**
-  - `calls_daily` and `agents_daily` hold one row per day and group, with counts per hour, call-length bucket and booking-value bucket.
+  - `calls_daily` and `agents_daily` hold one row per day and group, with counts per hour, call-length bucket and booking-value bucket. Separating out `agents_daily` significantly reduces `calls_daily` read.
   - Long ranges read days instead of calls, which cuts the rows each query reads.
   - Rolling up further to hourly gained almost nothing.
 - **Triggers keep the rollups in step:**
@@ -58,6 +50,17 @@ An inbound call dashboard for a marketing manager. It shows which marketing sour
 - **Precomputed caller history:** each load rebuilds `call_journey`, so follow-up and journey charts read one table in one pass.
 - **In progress ([#47](https://github.com/WillieXia/invo-insights-dashboard/pull/47)):** hourly loads that append the new rows and update every aggregate, instead of reloading everything.
 
+## Data and business decisions
+- **ROAS as the headline:** revenue and return per source matter more to a marketing manager than raw call counts.
+- **Estimated spend:**
+  - The data has budgets but no billed spend, so spend is the campaign's daily budget × its active time in the range.
+  - Spend is split by actual call movement during the day.
+  - It is labelled as an estimate everywhere it appears.
+- **One chart per story:**
+  - I first generated many dialog boxes that opened expanded graphs on click. It became too much context switching.
+  - Instead, each section tells one story in a single chart, with the outcomes overlaid.
+- **Only 14 sources:** sorting and picking the top campaigns happens in the browser.
+
 ## Developer experience decisions
 - **Diagnostics tab:** shows API and database health, connection-pool usage per endpoint, rollup checks and the load audit.
 - **CI on every pull request:** loads Postgres twice to catch database conflicts, runs the API tests, linters and type checks, and checks the frontend build.
@@ -73,6 +76,7 @@ An inbound call dashboard for a marketing manager. It shows which marketing sour
   - Any load invalidates the cache, and entries expire after 30 minutes.
 
 ## What I'd do differently with more time
+- **More realistic pseudo data:** data was generated improperly with Haiku. Created data based on existing trends causing unrealistic trends.
 - **Precompute the presets:** compute the 30-day, 90-day, 6-month and 1-year views right after each load.
 - **Split Insights:** run its sections as several Postgres queries in parallel, instead of one large one.
 - **Tune Postgres on a real server:**
