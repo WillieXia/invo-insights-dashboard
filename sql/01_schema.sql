@@ -136,11 +136,16 @@ DECLARE
     durations text;
     vals text;
 BEGIN
-    FOR b IN SELECT * FROM rollup_buckets() ORDER BY kind, idx LOOP
-        EXECUTE format('ALTER TABLE calls_daily ADD COLUMN IF NOT EXISTS %I integer NOT NULL DEFAULT 0', b.name);
-        IF b.kind = 'duration' THEN
-            EXECUTE format('ALTER TABLE agents_daily ADD COLUMN IF NOT EXISTS %I integer NOT NULL DEFAULT 0', b.name);
-        END IF;
+    FOR b IN
+        SELECT t.tbl, r.name
+        FROM rollup_buckets() r
+        CROSS JOIN (VALUES ('calls_daily'), ('agents_daily')) t(tbl)
+        WHERE (t.tbl = 'calls_daily' OR r.kind = 'duration')
+          AND NOT EXISTS (SELECT 1 FROM information_schema.columns c
+                          WHERE c.table_schema = 'public' AND c.table_name = t.tbl AND c.column_name = r.name)
+        ORDER BY t.tbl, r.kind, r.idx
+    LOOP
+        EXECUTE format('ALTER TABLE %I ADD COLUMN %I integer NOT NULL DEFAULT 0', b.tbl, b.name);
     END LOOP;
     SELECT string_agg(quote_ident(name), ' + ' ORDER BY idx) FILTER (WHERE kind = 'hour'),
            string_agg(quote_ident(name), ' + ' ORDER BY idx) FILTER (WHERE kind = 'duration'),
@@ -600,3 +605,4 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dashboard_ro
 REVOKE INSERT, DELETE, TRUNCATE ON calls_daily FROM pipeline_role;
 REVOKE INSERT, DELETE, TRUNCATE ON agents_daily FROM pipeline_role;
 REVOKE INSERT, DELETE, TRUNCATE ON calls_meta FROM pipeline_role;
+GRANT MAINTAIN ON call_journey TO pipeline_role;

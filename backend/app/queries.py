@@ -688,9 +688,9 @@ def _journey_sections(where: sql.Composable) -> dict[str, sql.Composable]:
         "open_leads": _json_rows(
             sql.SQL(
                 "SELECT source_id, count(*) AS open_leads FROM ("
-                "SELECT DISTINCT ON (c.caller_number_hash) {source_id} AS source_id {scope} "
+                'SELECT DISTINCT ON (c.caller_number_hash COLLATE "C") {source_id} AS source_id {scope} '
                 "AND {outcome} = 'qualified_lead' AND NOT c.booked_later "
-                "ORDER BY c.caller_number_hash, c.started_at DESC, c.call_id) o GROUP BY 1"
+                'ORDER BY c.caller_number_hash COLLATE "C", c.started_at DESC, c.call_id) o GROUP BY 1'
             ).format(source_id=SOURCE_ID_EXPR, scope=scope, outcome=OUTCOME_EXPR),
             "source_id",
         ),

@@ -50,3 +50,5 @@ FROM w
 ORDER BY include_pseudo, t, call_id;
 
 INSERT INTO call_journey_state (built_at, follow_up_days) VALUES (now(), 7);
+
+ANALYZE call_journey;
