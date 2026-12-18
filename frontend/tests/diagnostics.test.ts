@@ -7,7 +7,7 @@ const event = (id: number, at: string, severity: "warning" | "error", kind = "re
   at,
   kind: kind as "retry",
   severity,
-  path: "/api/summary",
+  path: "/api/breakdown",
   message: "connection failed, succeeded on retry (timeout)",
 });
 

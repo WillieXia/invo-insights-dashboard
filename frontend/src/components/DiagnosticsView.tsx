@@ -302,7 +302,7 @@ export function DiagnosticsView({ state }: { state: DiagState }) {
           </div>
         </div>
       )}
-      <DataQualityCard />
+      <DataQualityCard report={state.kind === "loading" ? undefined : (data?.data_quality ?? null)} />
       <BrowserRequests />
     </>
   );

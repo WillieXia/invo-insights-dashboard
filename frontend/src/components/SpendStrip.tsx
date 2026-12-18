@@ -1,7 +1,7 @@
 import type { Delta } from "../period";
 import { SPEND_HINTS, formatRoas, formatUsd } from "../spend";
 import type { SpendKey, SpendMetrics, Validity } from "../spend";
-import type { Granularity, HistoryPoint } from "../types";
+import type { Granularity, SeriesPoint } from "../types";
 import { MetricStrip } from "./MetricStrip";
 import type { MetricTile } from "./MetricStrip";
 
@@ -14,7 +14,7 @@ interface Props {
   emptyText: string;
   filtered: boolean;
   officeShare: boolean;
-  history: HistoryPoint[] | null;
+  history: SeriesPoint[] | null;
   granularity: Granularity;
   valid: Validity;
   busy: boolean;

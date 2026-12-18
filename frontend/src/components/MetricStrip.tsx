@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Delta } from "../period";
 import { formatBucket } from "../format";
-import type { Granularity, HistoryPoint } from "../types";
+import type { Granularity, SeriesPoint } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
 import { InfoHint } from "./InfoHint";
 import { LoadingIndicator, busyClass } from "./Loading";
@@ -17,7 +17,7 @@ export interface MetricTile {
   invert?: boolean;
   delta: Delta | null | undefined;
   emptyText: string;
-  series: (point: HistoryPoint) => number | null;
+  series: (point: SeriesPoint) => number | null;
   format: (value: number) => string;
 }
 
@@ -25,7 +25,7 @@ interface Props {
   id: string;
   tiles: MetricTile[] | null;
   label: string | null;
-  history: HistoryPoint[] | null;
+  history: SeriesPoint[] | null;
   granularity: Granularity;
   busy: boolean;
   historyBusy: boolean;
@@ -41,7 +41,7 @@ function History({
 }: {
   id: string;
   tile: MetricTile;
-  history: HistoryPoint[] | null;
+  history: SeriesPoint[] | null;
   granularity: Granularity;
   busy: boolean;
   onClose: () => void;

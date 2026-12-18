@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { summarize } from "../src/summarize.ts";
 
 const row = (overrides: Record<string, number | string>) => ({
-  source: "s",
+  label: "s",
   channel: "c",
-  total: 0,
+  calls: 0,
   answered: 0,
   revenue: 0,
   booked: 0,
@@ -19,8 +19,8 @@ const row = (overrides: Record<string, number | string>) => ({
 
 test("sums rows into KPI totals and rates", () => {
   const result = summarize([
-    row({ total: 10, answered: 8, booked: 4, qualified_lead: 2, revenue: 1000.5 }),
-    row({ total: 30, answered: 22, booked: 6, qualified_lead: 5, revenue: 2000.25 }),
+    row({ calls: 10, answered: 8, booked: 4, qualified_lead: 2, revenue: 1000.5 }),
+    row({ calls: 30, answered: 22, booked: 6, qualified_lead: 5, revenue: 2000.25 }),
   ] as never);
   assert.equal(result.calls, 40);
   assert.equal(result.answered, 30);

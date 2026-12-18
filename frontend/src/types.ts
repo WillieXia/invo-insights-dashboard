@@ -1,5 +1,7 @@
 export type {
   AgentStat,
+  BreakdownRow,
+  SeriesPoint,
   CallerSegment,
   CountBucket,
   DataQuality,
@@ -12,17 +14,11 @@ export type {
   SourceQuality,
   SourceQualityRate,
   ValueStats,
-  HistoryPoint,
   FilterOptions,
   LocationOption,
-  OfficeMetrics,
   SourceOption,
-  SourceHistoryPoint,
-  SourceOutcomes,
-  Summary,
-  VolumePoint,
 } from "./api-schema";
-import type { FilterOptions, Summary } from "./api-schema";
+import type { FilterOptions } from "./api-schema";
 
 export const OUTCOMES = [
   "booked",
@@ -69,7 +65,16 @@ export interface Filters {
 
 export const SOURCE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type KpiSummary = Omit<Summary, "start" | "end">;
+export interface KpiSummary {
+  calls: number;
+  answered: number;
+  answer_rate: number;
+  booked: number;
+  qualified_leads: number;
+  booking_rate: number;
+  revenue: number;
+  revenue_per_call: number;
+}
 
 export type LoadedOptions = FilterOptions & { min_date: string; max_date: string };
 

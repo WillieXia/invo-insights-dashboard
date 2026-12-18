@@ -77,7 +77,7 @@ def test_one_failed_connection_is_retried_and_warned(client, monkeypatch):
 def test_a_full_pool_after_the_retry_is_busy(client, monkeypatch, caplog):
     flaky(monkeypatch, failures=2)
     with caplog.at_level(logging.WARNING, logger="invo.api"):
-        response = client.get("/api/summary")
+        response = client.get("/api/breakdown")
     assert response.status_code == 503
     assert response.json() == {"detail": "database is busy, retry shortly"}
     assert response.headers["Retry-After"] == "2"
@@ -91,7 +91,7 @@ def test_a_full_pool_after_the_retry_is_busy(client, monkeypatch, caplog):
 def test_an_unreachable_database_is_reported_as_unavailable(client, monkeypatch):
     flaky(monkeypatch, failures=2)
     monkeypatch.setattr(db, "probe", lambda: db.Probe(ok=False, latency_ms=None, error="OperationalError: refused"))
-    response = client.get("/api/summary")
+    response = client.get("/api/breakdown")
     assert response.status_code == 503
     assert response.json() == {"detail": "database is unavailable, retry shortly"}
     events = report(client)["events"]
@@ -103,8 +103,8 @@ def test_a_query_that_loses_its_connection_is_unavailable(client, monkeypatch):
     def broken(*_args, **_kwargs):
         raise psycopg.OperationalError("server closed the connection unexpectedly")
 
-    monkeypatch.setattr(queries, "get_summary", broken)
-    response = client.get("/api/summary")
+    monkeypatch.setattr(queries, "get_breakdown", broken)
+    response = client.get("/api/breakdown")
     assert response.status_code == 503
     assert report(client)["counters"]["db_unavailable"] == 1
 
@@ -113,9 +113,9 @@ def test_unexpected_errors_are_recorded(client, monkeypatch):
     def crash(*_args, **_kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(queries, "get_summary", crash)
+    monkeypatch.setattr(queries, "get_breakdown", crash)
     raw = TestClient(app, raise_server_exceptions=False)
-    assert raw.get("/api/summary").status_code == 500
+    assert raw.get("/api/breakdown").status_code == 500
     body = report(client)
     assert body["counters"]["server_error"] == 1
     assert body["events"][0]["message"] == "RuntimeError: boom"
@@ -129,12 +129,12 @@ def test_health_and_diagnostics_polls_are_not_counted(client):
 
 
 def test_pool_usage_is_tracked_per_minute_and_per_endpoint(client):
-    client.get("/api/summary")
-    client.get("/api/summary")
+    client.get("/api/breakdown")
+    client.get("/api/breakdown")
     body = client.get("/api/diagnostics").json()
     assert body["pool_history"]
     assert all(m["peak_in_use"] >= 1 for m in body["pool_history"])
-    summary = next(e for e in body["pool_endpoints"] if e["path"] == "/api/summary")
-    assert summary["connections"] >= 2
-    assert summary["purpose"]
-    assert summary["max_hold_ms"] >= summary["avg_hold_ms"] >= 0
+    used = next(e for e in body["pool_endpoints"] if e["path"] == "/api/breakdown")
+    assert used["connections"] >= 2
+    assert used["purpose"]
+    assert used["max_hold_ms"] >= used["avg_hold_ms"] >= 0

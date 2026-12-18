@@ -1,5 +1,5 @@
 import type { Delta, DeltaKey } from "../period";
-import type { Granularity, KpiSummary, SourceHistoryPoint, SourceOutcomes } from "../types";
+import type { Granularity, KpiSummary, SeriesPoint, BreakdownRow } from "../types";
 import { DeltaBadge } from "./DeltaBadge";
 import { LoadingIndicator, busyClass } from "./Loading";
 import { SourceBreakdown, rankedSourceIds } from "./SourceBreakdown";
@@ -14,8 +14,8 @@ interface Props {
   deltas: Record<DeltaKey, Delta | null> | null;
   label: string | null;
   emptyText: string;
-  sources: SourceOutcomes[] | null;
-  history: SourceHistoryPoint[] | null;
+  sources: BreakdownRow[] | null;
+  history: SeriesPoint[] | null;
   granularity: Granularity;
   open: SourceMetric | null;
   onOpen: (key: SourceMetric | null) => void;
@@ -96,7 +96,7 @@ export function FunnelStrip({
       goal: true,
     },
     {
-      key: "qualified_leads",
+      key: "qualified_lead",
       title: "Qualified, not booked",
       value: summary.qualified_leads,
       countDelta: "qualified_leads",

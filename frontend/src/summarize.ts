@@ -1,13 +1,13 @@
-import type { KpiSummary, SourceOutcomes } from "./types";
+import type { KpiSummary, BreakdownRow } from "./types";
 
 function rate(part: number, whole: number): number {
   return whole ? Math.round((part / whole) * 10_000) / 10_000 : 0;
 }
 
-export function summarize(rows: SourceOutcomes[]): KpiSummary {
+export function summarize(rows: BreakdownRow[]): KpiSummary {
   const totals = rows.reduce(
     (acc, r) => ({
-      calls: acc.calls + r.total,
+      calls: acc.calls + r.calls,
       answered: acc.answered + r.answered,
       booked: acc.booked + r.booked,
       qualified_leads: acc.qualified_leads + r.qualified_lead,

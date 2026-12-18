@@ -1,4 +1,4 @@
-import type { Outcome, SourceOutcomes } from "./types";
+import type { Outcome, BreakdownRow } from "./types";
 
 export interface SpendTotals {
   spend: number;
@@ -35,13 +35,13 @@ export function spendMetrics(totals: SpendTotals, valid: Validity): SpendMetrics
   };
 }
 
-export function paidTotals(rows: SourceOutcomes[]): SpendTotals {
+export function paidTotals(rows: BreakdownRow[]): SpendTotals {
   return rows
     .filter((r) => r.spend > 0)
     .reduce(
       (acc, r) => ({
         spend: acc.spend + r.spend,
-        calls: acc.calls + r.total,
+        calls: acc.calls + r.calls,
         booked: acc.booked + r.booked,
         revenue: acc.revenue + r.revenue,
       }),

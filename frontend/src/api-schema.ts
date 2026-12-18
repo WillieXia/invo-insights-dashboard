@@ -7,19 +7,24 @@ export interface AgentStat {
   median_duration: number;
 }
 
-export interface CallRow {
-  call_id: string;
-  started_at: string;
-  duration_seconds: number;
-  source_id: string;
-  source: string;
-  channel: string;
-  office: string;
-  outcome: "booked" | "qualified_lead" | "not_qualified" | "missed" | "voicemail" | "unknown";
-  answered: boolean;
-  revenue: number | null;
-  agent_id: string | null;
-  is_pseudo: boolean;
+export interface BreakdownRow {
+  key: string;
+  label: string;
+  channel: string | null;
+  timezone: string | null;
+  calls: number;
+  answered: number;
+  booked: number;
+  qualified_lead: number;
+  not_qualified: number;
+  missed: number;
+  voicemail: number;
+  unknown: number;
+  revenue: number;
+  paid_booked: number;
+  paid_revenue: number;
+  spend: number;
+  agents: number | null;
 }
 
 export interface CallerSegment {
@@ -76,6 +81,7 @@ export interface Diagnostics {
   pool_endpoints: EndpointUse[];
   counters: DiagnosticCounters;
   events: DiagnosticEvent[];
+  data_quality: DataQuality | null;
 }
 
 export interface DurationBand {
@@ -135,19 +141,6 @@ export interface HeatCell {
   answered: number;
 }
 
-export interface HistoryPoint {
-  bucket: string;
-  calls: number;
-  answered: number;
-  booked: number;
-  qualified_leads: number;
-  revenue: number;
-  paid_calls: number;
-  paid_booked: number;
-  paid_revenue: number;
-  spend: number;
-}
-
 export interface Insights {
   duration: DurationSpread[];
   duration_bands: DurationBand[];
@@ -169,22 +162,6 @@ export interface LocationOption {
   id: string;
   name: string;
   timezone: string;
-}
-
-export interface OfficeMetrics {
-  location_id: string;
-  name: string;
-  timezone: string;
-  calls: number;
-  answered: number;
-  booked: number;
-  qualified_leads: number;
-  missed: number;
-  revenue: number;
-  paid_booked: number;
-  paid_revenue: number;
-  spend: number;
-  agents: number;
 }
 
 export interface PoolMinute {
@@ -226,27 +203,11 @@ export interface RollupStatus {
   reconcile_error: string | null;
 }
 
-export interface SourceHistoryPoint {
+export interface SeriesPoint {
   bucket: string;
-  source_id: string;
-  source: string;
+  key: string | null;
+  label: string | null;
   calls: number;
-  answered: number;
-  booked: number;
-  qualified_leads: number;
-}
-
-export interface SourceOption {
-  id: string;
-  name: string;
-  channel: string;
-}
-
-export interface SourceOutcomes {
-  source_id: string;
-  source: string;
-  channel: string;
-  total: number;
   answered: number;
   booked: number;
   qualified_lead: number;
@@ -255,7 +216,16 @@ export interface SourceOutcomes {
   voicemail: number;
   unknown: number;
   revenue: number;
+  paid_calls: number;
+  paid_booked: number;
+  paid_revenue: number;
   spend: number;
+}
+
+export interface SourceOption {
+  id: string;
+  name: string;
+  channel: string;
 }
 
 export interface SourceQuality {
@@ -276,33 +246,8 @@ export interface SourceQualityRate {
   flagged: number;
 }
 
-export interface Summary {
-  calls: number;
-  answered: number;
-  answer_rate: number;
-  booked: number;
-  qualified_leads: number;
-  booking_rate: number;
-  revenue: number;
-  revenue_per_call: number;
-  start: string;
-  end: string;
-}
-
 export interface ValueStats {
   bookings: number;
   mean: number;
   median: number;
-}
-
-export interface VolumePoint {
-  bucket: string;
-  calls: number;
-  answered: number;
-  booked: number;
-  qualified_lead: number;
-  not_qualified: number;
-  missed: number;
-  voicemail: number;
-  unknown: number;
 }
