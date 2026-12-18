@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="200" viewBox="0 0 640 200" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="640" height="200" fill="#f4faf8"/>
+  <text x="320" y="32" text-anchor="middle" font-size="18" font-weight="600" fill="#134e4a">README top image</text>
+  <rect x="40" y="60" width="220" height="100" rx="12" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="150" y="100" text-anchor="middle" font-size="14" fill="#475569">Before</text>
+  <text x="150" y="126" text-anchor="middle" font-size="13" fill="#475569">docs/tech-stack.svg</text>
+  <path d="M275 110 H365" stroke="#0f766e" stroke-width="3" marker-end="url(#a)"/>
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0f766e"/></marker></defs>
+  <rect x="380" y="60" width="220" height="100" rx="12" fill="#ccfbf1" stroke="#0f766e"/>
+  <text x="490" y="100" text-anchor="middle" font-size="14" font-weight="600" fill="#134e4a">After</text>
+  <text x="490" y="126" text-anchor="middle" font-size="13" fill="#134e4a">docs/dashboard.png</text>
+  <text x="320" y="188" text-anchor="middle" font-size="12" fill="#475569">Tech stack diagram stays linked in the text under the image</text>
+</svg>

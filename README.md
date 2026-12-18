@@ -7,9 +7,9 @@ An inbound call dashboard for a marketing manager. It shows which marketing sour
 
 **AI spend:** about $230 in Claude usage.
 
-![Tech stack](docs/tech-stack.svg)
+![Dashboard front page](docs/dashboard.png)
 
-More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each table), `request-flow.svg` (what a filter change requests), and one diagram per pull request.
+Tech stack diagram: `docs/tech-stack.svg`. More diagrams in `docs/diagrams/`: `load-data-flow.svg` (how a load fills each table), `request-flow.svg` (what a filter change requests), and one diagram per pull request.
 
 ## In scope
 - **Volume:** 5,000–10,000 calls a day.
